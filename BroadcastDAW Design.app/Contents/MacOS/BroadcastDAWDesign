@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+APP_PARENT="$(cd "$(dirname "$0")/../../.." && pwd)"
+if [[ -f "$APP_PARENT/server.py" ]]; then
+    ROOT_DIR="$APP_PARENT"
+else
+    ROOT_DIR="$HOME/Downloads/BroadcastDAW-Design"
+fi
+PORT=5180
+PID_FILE="$ROOT_DIR/.server.pid"
+NEED_START=1
+if [[ -f "$PID_FILE" ]]; then
+    OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$OLD_PID" ]] && kill -0 "$OLD_PID" 2>/dev/null; then
+        NEED_START=0
+    fi
+fi
+if [[ "$NEED_START" -eq 1 ]]; then
+    nohup /usr/bin/python3 "$ROOT_DIR/server.py" --port "$PORT" >> "$ROOT_DIR/.server.log" 2>&1 &
+    sleep 0.35
+fi
+/usr/bin/open "http://127.0.0.1:${PORT}"

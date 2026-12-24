@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="uk" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BroadcastDAW — LanVid Studio Interface</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+
+    <!-- ==================== ФІРМОВА ВЕРХНЯ ПАНЕЛЬ LANVID (54px) ==================== -->
+    <header class="topbar">
+      <!-- Ліворуч: фірмовий круглий знак LanVid + назва -->
+      <div class="tb-left">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M4 14v-4M8.5 17V7M13 15V9M17.5 18V6M21 13v-2" />
+          </svg>
+        </div>
+        <span class="brand-title">BroadcastDAW</span>
+        <span class="brand-tag">v4.3</span>
+      </div>
+
+      <!-- По центру: фірмова сегментована капсула навігації (5 логічних розділів) -->
+      <nav class="nav-pill-track" id="mainNav" role="tablist" aria-label="Розділи BroadcastDAW">
+        <button class="nav-pill-btn active" data-tab="mixer" role="tab" aria-selected="true">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path d="M5 3v14M10 3v14M15 3v14M3 8h4M8 13h4M13 6h4" />
+          </svg>
+          <span>Мікшер</span>
+        </button>
+        <button class="nav-pill-btn" data-tab="dsp" role="tab" aria-selected="false">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 13c2.5 0 3.5-6 6-6s3.5 7 6 7 2.5-4 4-4" />
+          </svg>
+          <span>Обробка</span>
+        </button>
+        <button class="nav-pill-btn" data-tab="automix" role="tab" aria-selected="false">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <circle cx="6" cy="7" r="2.2" /><circle cx="14" cy="7" r="2.2" /><circle cx="10" cy="14" r="2.2" />
+            <path d="M7.8 8.4L9 12M12.2 8.4L11 12" />
+          </svg>
+          <span>Автомікс і FX</span>
+        </button>
+        <button class="nav-pill-btn" data-tab="master" role="tab" aria-selected="false">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <rect x="3" y="4" width="14" height="12" rx="2.5" /><path d="M6 12l2.5-3 2.5 2 3-4" />
+          </svg>
+          <span>Мастер та Ефір</span>
+        </button>
+        <button class="nav-pill-btn" data-tab="system" role="tab" aria-selected="false">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <circle cx="10" cy="10" r="6.5" /><circle cx="10" cy="10" r="2" />
+          </svg>
+          <span>Запис і Мережа</span>
+          <span class="nav-count-badge" id="navRecBadge">RF64</span>
+        </button>
+      </nav>
+
+      <!-- Праворуч: CUE, LIVE/VSC, ON AIR, Тема (Dark/Light) -->
+      <div class="tb-right">
+        <button class="cue-pill hidden" id="btnClearCue" title="Вимкнути прослуховування PFL / AFL">
+          <span class="dot-amber"></span>
+          <span id="cuePillLabel">CUE · 1</span>
+        </button>
+
+        <button class="vsc-pill" id="btnVscToggle" title="Перемкнути живі входи (LIVE) або віртуальний саундчек (VSC)">
+          <span id="vscPillLabel">LIVE</span>
+        </button>
+
+        <button class="onair-btn" id="btnOnAir" title="Замок прямого ефіру ON AIR (блокує зупинку та небезпечні дії)">
+          <span class="onair-dot"></span>
+          <span id="onAirLabel">ON AIR</span>
+          <span class="onair-timer mono hidden" id="onAirTimer">00:00:00</span>
+        </button>
+
+        <button class="icon-btn" id="btnThemeToggle" title="Перемкнути тему (Темна / Світла студія)">
+          <svg id="iconSunMoon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== РОБОЧА ОБЛАСТЬ (5 ЧИСТИХ РОЗДІЛІВ) ==================== -->
+    <main class="workspace">
+
+      <!-- ====================================================================== -->
+      <!-- 1. МІКШЕР (КАНАЛИ / СТЕМИ / AUX / MIX-MINUS / DCA + МАЙСТЕР-СЕКЦІЯ)    -->
+      <!-- ====================================================================== -->
+      <section class="tab-view" id="view-mixer">
+        <div class="subbar">
+          <div class="subbar-left">
+            <div class="seg-track" id="mixerLayerSelect">
+              <button class="seg-btn active" data-layer="channels">Канали</button>
+              <button class="seg-btn" data-layer="stems">8 Стемів</button>
+              <button class="seg-btn" data-layer="aux">Aux / IEM</button>
+              <button class="seg-btn" data-layer="mixminus">Mix-Minus (N-1)</button>
+              <button class="seg-btn" data-layer="dca">DCA</button>
+            </div>
+
+            <select id="bankSelect" class="studio-select mono" aria-label="Банк каналів">
+              <option value="0">Банк 1 · Канали 1–12 (Ефір)</option>
+              <option value="1">Банк 2 · Канали 13–24 (Гурт)</option>
+              <option value="2">Банк 3 · Канали 25–36 (Ударні)</option>
+              <option value="3">Банк 4 · Канали 37–48 (Вокал)</option>
+              <option value="4">Банк 5 · Канали 49–256 (Стейджбокс)</option>
+            </select>
+          </div>
+
+          <div class="subbar-right">
+            <span class="meta-chip mono" id="mixerSummaryChip">48 кГц · 24-bit · DSP 11.4% · 0 XRUN</span>
+            <button class="secondary-btn" id="btnRecQuick">
+              <span class="rec-dot" id="recDotSmall"></span>
+              <span id="recQuickLabel">Запис RF64</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mixer-stage">
+          <!-- Смуги каналів або шин -->
+          <div class="strips-scroll" id="mixerStrips">
+            <!-- Генерується динамічно в app.js -->
+          </div>
+
+          <!-- Постійна охайна секція Майстра та Навушників (PGM / CLEAN / CUE) -->
+          <aside class="master-dock">
+            <div class="dock-head">
+              <span class="dock-title">Майстер та Ефір</span>
+              <span class="lufs-mini mono" id="dockLufs">-14.2 LUFS</span>
+            </div>
+
+            <div class="master-faders-row">
+              <!-- PGM Master -->
+              <div class="m-strip">
+                <div class="m-badge pgm">PGM</div>
+                <div class="m-body">
+                  <div class="fader-col">
+                    <input type="range" class="v-fader" id="faderPgm" min="-60" max="12" step="0.5" value="0" />
+                  </div>
+                  <canvas class="m-meter" id="meterPgm" width="18" height="170"></canvas>
+                </div>
+                <div class="m-val mono" id="valPgm">0.0 dB</div>
+                <div class="m-btns">
+                  <button class="tiny-btn" id="btnPgmAfl">AFL</button>
+                  <button class="tiny-btn" id="btnPgmMute">M</button>
+                </div>
+              </div>
+
+              <!-- Clean Feed (M&E) -->
+              <div class="m-strip">
+                <div class="m-badge clean">CLEAN</div>
+                <div class="m-body">
+                  <div class="fader-col">
+                    <input type="range" class="v-fader" id="faderClean" min="-60" max="12" step="0.5" value="0" />
+                  </div>
+                  <canvas class="m-meter" id="meterClean" width="18" height="170"></canvas>
+                </div>
+                <div class="m-val mono" id="valClean">0.0 dB</div>
+                <div class="m-btns">
+                  <button class="tiny-btn" id="btnCleanAfl">AFL</button>
+                  <button class="tiny-btn" id="btnCleanMute">M</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Контроль навушників звукорежисера (Cue Bus — без A/V затримки!) -->
+            <div class="cue-box">
+              <div class="cue-box-head">
+                <span>Навушники (Cue Bus)</span>
+                <span class="mono muted-txt">0 мс A/V</span>
+              </div>
+              <div class="cue-controls">
+                <button class="toggle-chip" id="btnCueMono">Mono</button>
+                <button class="toggle-chip" id="btnCueDim">Dim -20</button>
+              </div>
+              <div class="cue-slider-row">
+                <input type="range" id="faderCue" min="-60" max="6" step="1" value="-6" />
+                <span class="mono" id="valCue">-6 dB</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ====================================================================== -->
+      <!-- 2. ОБРОБКА КАНАЛУ (ІНСПЕКТОР DSP: EQ + RTA, ВХІД A/B, ЧИСТКА, ДИНАМІКА) -->
+      <!-- ====================================================================== -->
+      <section class="tab-view hidden" id="view-dsp">
+        <div class="subbar">
+          <div class="subbar-left">
+            <select id="dspChannelSelect" class="studio-select" aria-label="Вибір каналу"></select>
+            <div class="seg-track" id="dspPresetSelect">
+              <button class="seg-btn" data-preset="unity">Unity Direct</button>
+              <button class="seg-btn active" data-preset="host">Ведучий</button>
+              <button class="seg-btn" data-preset="guest">Гість</button>
+              <button class="seg-btn" data-preset="vocal">Вокал</button>
+              <button class="seg-btn" data-preset="music">Музика</button>
+            </div>
+          </div>
+          <div class="subbar-right">
+            <button class="secondary-btn" id="btnCopyDsp">Копіювати DSP</button>
+            <button class="secondary-btn" id="btnPasteDsp">Вставити</button>
+            <button class="primary-btn" id="btnAutoGain">Auto-Gain (3 с)</button>
+          </div>
+        </div>
+
+        <div class="dsp-layout">
+          <!-- ЛІВА ВЕЛИКА КАРТКА: 8-СМУГОВИЙ ZDF / DYNAMIC EQ + RTA + FEEDBACK FINDER -->
+          <div class="studio-card eq-card">
+            <div class="card-head">
+              <div class="card-head-left">
+                <h2 class="card-title">8-смуговий ZDF / Dynamic EQ</h2>
+                <label class="switch">
+                  <input type="checkbox" id="chkEqOn" checked />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+              <div class="card-head-actions">
+                <div class="seg-track small" id="eqSatSelect" title="Характер насичення">
+                  <button class="seg-btn active" data-val="clean">Clean</button>
+                  <button class="seg-btn" data-val="subtle">Subtle</button>
+                  <button class="seg-btn" data-val="warm">Warm</button>
+                </div>
+                <button class="secondary-btn" id="btnKillFeedback" title="Автоматично виявити й вирізати частоту мікрофонної заводки">
+                  Kill Feedback
+                </button>
+              </div>
+            </div>
+
+            <!-- Інтерактивний графік АЧХ + Pre/Post RTA -->
+            <div class="eq-canvas-wrap">
+              <canvas id="eqCanvas" width="760" height="240"></canvas>
+            </div>
+
+            <!-- Швидкі регулятори обраної смуги EQ -->
+            <div class="eq-bands-row" id="eqBandTabs">
+              <!-- 8 кнопок смуг 1..8 -->
+            </div>
+
+            <div class="eq-controls-grid">
+              <div class="ctrl-item">
+                <div class="ctrl-top"><span>Частота</span><strong class="mono" id="valEqFreq">250 Гц</strong></div>
+                <input type="range" id="rngEqFreq" min="20" max="20000" step="10" value="250" />
+              </div>
+              <div class="ctrl-item">
+                <div class="ctrl-top"><span>Підсилення</span><strong class="mono" id="valEqGain">+0.0 дБ</strong></div>
+                <input type="range" id="rngEqGain" min="-18" max="18" step="0.5" value="0" />
+              </div>
+              <div class="ctrl-item">
+                <div class="ctrl-top"><span>Добротність (Q)</span><strong class="mono" id="valEqQ">1.2</strong></div>
+                <input type="range" id="rngEqQ" min="0.3" max="12" step="0.1" value="1.2" />
+              </div>
+              <div class="ctrl-item">
+                <div class="ctrl-top">
+                  <span>Dynamic EQ</span>
+                  <label class="switch small">
+                    <input type="checkbox" id="chkEqDyn" />
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
+                <input type="range" id="rngEqDynRange" min="-18" max="18" step="0.5" value="-6" />
+              </div>
+            </div>
+          </div>
+
+          <!-- ПРАВА КОЛОНКА: 3 ЛАКОНІЧНІ КАРТКИ (ВХІД A/B, ЧИСТКА МОВИ, ДИНАМІКА) -->
+          <div class="dsp-side-stack">
+
+            <!-- 1. Вхід, Фаза та Резервний мікрофон Hot-Spare A/B -->
+            <div class="studio-card">
+              <div class="card-head">
+                <h3 class="card-title">Вхід та резерв мікрофона A/B</h3>
+                <button class="toggle-chip" id="btnPolarity">Ø Фаза</button>
+              </div>
+              <div class="grid-2">
+                <div class="ctrl-item">
+                  <div class="ctrl-top"><span>Trim (Підсилення)</span><strong class="mono" id="valTrim">+0.0 дБ</strong></div>
+                  <input type="range" id="rngTrim" min="-24" max="36" step="0.5" value="0" />
+                </div>
+                <div class="ctrl-item">
+                  <div class="ctrl-top"><span>Затримка фази</span><strong class="mono" id="valAlign">0.0 мс</strong></div>
+                  <input type="range" id="rngAlign" min="0" max="50" step="0.1" value="0" />
+                </div>
+              </div>
+              <div class="inline-row">
+                <span class="row-lbl">Hot-Spare резерв</span>
+                <div class="seg-track small" id="failoverSelect">
+                  <button class="seg-btn active" data-val="off">Вимк</button>
+                  <button class="seg-btn" data-val="auto">Авто A→B</button>
+                  <button class="seg-btn" data-val="manual_b">Резерв B</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. Чистка мови (De-Hum / Bark Denoiser / Gate / De-Esser) -->
+            <div class="studio-card">
+              <div class="card-head">
+                <h3 class="card-title">Чистка мовлення (≤ 2 мс)</h3>
+                <span class="muted-txt mono">Zero-Artifact</span>
+              </div>
+              <div class="clean-toggles-grid">
+                <div class="clean-mod">
+                  <div class="cm-head">
+                    <span>De-Hum 50 Гц</span>
+                    <label class="switch small"><input type="checkbox" id="chkDeHum" /><span class="switch-slider"></span></label>
+                  </div>
+                  <span class="cm-sub">До 8 гармонік мережі</span>
+                </div>
+                <div class="clean-mod">
+                  <div class="cm-head">
+                    <span>Шумодав (Bark)</span>
+                    <label class="switch small"><input type="checkbox" id="chkDenoise" checked /><span class="switch-slider"></span></label>
+                  </div>
+                  <input type="range" id="rngDenoise" min="0" max="18" step="1" value="9" />
+                </div>
+                <div class="clean-mod">
+                  <div class="cm-head">
+                    <span>De-Bleed Gate</span>
+                    <label class="switch small"><input type="checkbox" id="chkGate" checked /><span class="switch-slider"></span></label>
+                  </div>
+                  <input type="range" id="rngGate" min="-70" max="-20" step="1" value="-46" />
+                </div>
+                <div class="clean-mod">
+                  <div class="cm-head">
+                    <span>De-Esser (Split)</span>
+                    <label class="switch small"><input type="checkbox" id="chkDeEss" checked /><span class="switch-slider"></span></label>
+                  </div>
+                  <input type="range" id="rngDeEss" min="0" max="16" step="1" value="8" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. Компресор VCA/Opto + Speech Rider -->
+            <div class="studio-card">
+              <div class="card-head">
+                <div class="card-head-left">
+                  <h3 class="card-title">Компресор та Speech Rider</h3>
+                  <label class="switch small"><input type="checkbox" id="chkCompOn" checked /><span class="switch-slider"></span></label>
+                </div>
+                <div class="seg-track small" id="compModeSelect">
+                  <button class="seg-btn" data-val="vca">Fast VCA</button>
+                  <button class="seg-btn active" data-val="opto">Smooth Opto</button>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="ctrl-item">
+                  <div class="ctrl-top"><span>Поріг</span><strong class="mono" id="valCompThr">-18 дБ</strong></div>
+                  <input type="range" id="rngCompThr" min="-40" max="0" step="1" value="-18" />
+                </div>
+                <div class="ctrl-item">
+                  <div class="ctrl-top"><span>Стиснення</span><strong class="mono" id="valCompRatio">3.5 : 1</strong></div>
+                  <input type="range" id="rngCompRatio" min="1.2" max="12" step="0.1" value="3.5" />
+                </div>
+              </div>
+              <div class="inline-row">
+                <span class="row-lbl">Speech Rider (авторівень -18 dBFS)</span>
+                <label class="switch small"><input type="checkbox" id="chkRiderOn" checked /><span class="switch-slider"></span></label>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================== -->
+      <!-- 3. АВТОМІКС (64-CH GAIN-SHARING), SMART DUCKING ТА 4× SPATIAL FX       -->
+      <!-- ====================================================================== -->
+      <section class="tab-view hidden" id="view-automix">
+        <div class="two-col-view">
+
+          <!-- ЛІВОРУЧ: АВТОМІКШЕР ТА РОЗУМНИЙ ДАКІНГ -->
+          <div class="col-stack">
+            <div class="studio-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Gain-Sharing Автомікшер (64 канали)</h2>
+                  <p class="card-sub">Автоматично виводить активного спікера й притискає вільні мікрофони без шуму залу.</p>
+                </div>
+                <div class="seg-track small" id="amxGroupSelect">
+                  <button class="seg-btn active" data-val="0">Група A</button>
+                  <button class="seg-btn" data-val="1">Група B</button>
+                  <button class="seg-btn" data-val="2">Група C</button>
+                  <button class="seg-btn" data-val="3">Група D</button>
+                </div>
+              </div>
+              <div class="amx-list" id="amxChannelsList">
+                <!-- Живі шкали автомікшера рендеряться в app.js -->
+              </div>
+            </div>
+
+            <div class="studio-card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Smart Ducking (автопритискання фону)</h3>
+                  <p class="card-sub">Коли говорять ведучі, фонова музика та зал плавно опускаються.</p>
+                </div>
+              </div>
+              <div class="duck-grid" id="duckGrid">
+                <!-- 4 шини дакінгу -->
+              </div>
+            </div>
+          </div>
+
+          <!-- ПРАВОРУЧ: 4 СТЕРЕОШИНИ ПРОСТОРУ SPATIAL FX ІЗ ДАКІНГОМ ХВОСТА -->
+          <div class="studio-card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Просторові ефекти (4 × Spatial FX)</h2>
+                <p class="card-sub">Вбудований дакінг хвоста зберігає розбірливість голосу під час фрази.</p>
+              </div>
+            </div>
+            <div class="fx-grid" id="fxGrid">
+              <!-- 4 картки FX 1..4 генеруються в app.js -->
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ====================================================================== -->
+      <!-- 4. МАСТЕР ТА ЕФІР (EBU R128, 4-BAND LR4 ФІНАЛІЗАТОР, 4× TP, A/V SYNC)  -->
+      <!-- ====================================================================== -->
+      <section class="tab-view hidden" id="view-master">
+        <div class="subbar">
+          <div class="subbar-left">
+            <div class="seg-track" id="masterBusSelect">
+              <button class="seg-btn active" data-val="pgm">Program Master (PGM)</button>
+              <button class="seg-btn" data-val="clean">Clean Feed (M&amp;E)</button>
+            </div>
+            <div class="seg-track" id="lufsPresetSelect">
+              <button class="seg-btn active" data-val="stream">Stream -14 LUFS</button>
+              <button class="seg-btn" data-val="ebu">EBU TV -23</button>
+              <button class="seg-btn" data-val="atsc">ATSC -24</button>
+              <button class="seg-btn" data-val="podcast">Podcast -16</button>
+            </div>
+          </div>
+          <div class="subbar-right">
+            <button class="secondary-btn" id="btnResetLufs">Скинути Integrated</button>
+          </div>
+        </div>
+
+        <div class="two-col-view">
+          <!-- ЛІВОРУЧ: ВИМІРЮВАЧ ГУЧНОСТІ ITU-R BS.1770-4 / EBU R128 + ІСТОРІЯ 5 ХВ -->
+          <div class="studio-card">
+            <div class="card-head">
+              <h2 class="card-title">Гучність ITU-R BS.1770-4 / EBU R128</h2>
+              <span class="status-badge ok" id="lufsTargetBadge">Ціль: -14.0 LUFS / -1.0 dBTP</span>
+            </div>
+
+            <div class="kpi-row">
+              <div class="kpi-box">
+                <span class="kpi-lbl">Integrated (I)</span>
+                <strong class="kpi-val mono" id="kpiInt">-14.2</strong>
+                <span class="kpi-unit">LUFS</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">Short-Term (3с)</span>
+                <strong class="kpi-val mono" id="kpiShort">-13.8</strong>
+                <span class="kpi-unit">LUFS</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">True-Peak (4×)</span>
+                <strong class="kpi-val mono ok-txt" id="kpiTp">-1.1</strong>
+                <span class="kpi-unit">dBTP</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">LRA (Діапазон)</span>
+                <strong class="kpi-val mono" id="kpiLra">5.4</strong>
+                <span class="kpi-unit">LU</span>
+              </div>
+            </div>
+
+            <!-- Графік історії гучності за 5 хвилин -->
+            <div class="history-canvas-wrap">
+              <canvas id="lufsHistoryCanvas" width="600" height="165"></canvas>
+            </div>
+
+            <!-- Стерео-корелометр фази -->
+            <div class="corr-bar-wrap">
+              <div class="ctrl-top">
+                <span>Фазова кореляція L / R</span>
+                <strong class="mono ok-txt" id="valCorr">+0.86</strong>
+              </div>
+              <div class="corr-track">
+                <div class="corr-center"></div>
+                <div class="corr-fill" id="corrFill" style="left:50%; width:43%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ПРАВОРУЧ: ФІНАЛІЗАТОР + 4× TRUE-PEAK ЛІМІТЕР + A/V LIP-SYNC -->
+          <div class="col-stack">
+            <div class="studio-card">
+              <div class="card-head">
+                <h3 class="card-title">Ефірний фіналізатор та 4× Brickwall Limiter</h3>
+                <span class="mono muted-txt">Lookahead 1.5 мс</span>
+              </div>
+
+              <div class="toggle-list">
+                <div class="inline-row">
+                  <div>
+                    <div class="row-lbl">4-смуговий фазокогерентний компресор LR4</div>
+                    <div class="cm-sub">Кросовер 120 Гц / 1.2 кГц / 6.5 кГц (±0.01 дБ)</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="chkMultiband" checked /><span class="switch-slider"></span></label>
+                </div>
+
+                <div class="inline-row">
+                  <div>
+                    <div class="row-lbl">LUFS Target Assist (±6 дБ)</div>
+                    <div class="cm-sub">Повільне автовирівнювання під цільову гучність</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="chkLufsAssist" checked /><span class="switch-slider"></span></label>
+                </div>
+
+                <div class="inline-row">
+                  <div>
+                    <div class="row-lbl">4× True-Peak Brickwall Limiter</div>
+                    <div class="cm-sub">Гарантія відсутності перевантажень у стрімі</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="chkTpLimiter" checked /><span class="switch-slider"></span></label>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-top:4px">
+                <div class="ctrl-item">
+                  <div class="ctrl-top"><span>Стеля (Ceiling)</span><strong class="mono" id="valLimCeil">-1.0 dBTP</strong></div>
+                  <input type="range" id="rngLimCeil" min="-3" max="-0.1" step="0.1" value="-1.0" />
+                </div>
+                <div class="ctrl-item">
+                  <div class="ctrl-top"><span>Drive</span><strong class="mono" id="valLimDrive">+2.0 дБ</strong></div>
+                  <input type="range" id="rngLimDrive" min="0" max="12" step="0.5" value="2.0" />
+                </div>
+              </div>
+            </div>
+
+            <!-- ChronoAnchor A/V Lip-Sync -->
+            <div class="studio-card">
+              <div class="card-head">
+                <h3 class="card-title">Синхронізація з відео (ChronoAnchor A/V)</h3>
+                <span class="status-badge ok">SHM 20 ch · Активно</span>
+              </div>
+              <div class="ctrl-item">
+                <div class="ctrl-top">
+                  <span>Затримка майстра під відео (PGM + Clean)</span>
+                  <strong class="mono accent-txt" id="valAvDelay">40 мс</strong>
+                </div>
+                <input type="range" id="rngAvDelay" min="0" max="500" step="5" value="40" />
+              </div>
+              <div class="cm-sub">Навушники звукорежисера (Cue) та IEM музикантів залишаються без затримки (0 мс).</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================== -->
+      <!-- 5. ЗАПИС І МЕРЕЖА (RF64 BLACK-BOX + PRE-ROLL + MIRROR + CROSSLINK SHM) -->
+      <!-- ====================================================================== -->
+      <section class="tab-view hidden" id="view-system">
+        <div class="two-col-view">
+
+          <!-- ЛІВОРУЧ: ЧОРНА СКРИНЬКА ЗАПИСУ RF64 POLY-WAV -->
+          <div class="studio-card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Багатоканальний запис RF64 Poly-WAV</h2>
+                <p class="card-sub">Безперервний запис до 256 доріжок без обмеження 4 ГБ із RAM Pre-Roll.</p>
+              </div>
+              <button class="primary-btn" id="btnRecMain">Почати запис</button>
+            </div>
+
+            <div class="kpi-row">
+              <div class="kpi-box">
+                <span class="kpi-lbl">Швидкість запису</span>
+                <strong class="kpi-val mono" id="recSpeed">36.9</strong>
+                <span class="kpi-unit">МБ/с</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">RAM Pre-Roll</span>
+                <strong class="kpi-val mono" id="recPreroll">15.0</strong>
+                <span class="kpi-unit">секунд</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">Залишок диска</span>
+                <strong class="kpi-val mono ok-txt" id="recDiskRem">4 год 18 хв</strong>
+                <span class="kpi-unit">NVMe OK</span>
+              </div>
+            </div>
+
+            <div class="toggle-list">
+              <div class="inline-row">
+                <span class="row-lbl">Формат файлу</span>
+                <div class="seg-track small" id="recFormatSelect">
+                  <button class="seg-btn active" data-val="poly">RF64 Poly-WAV</button>
+                  <button class="seg-btn" data-val="mono">Окремі Mono WAV</button>
+                </div>
+              </div>
+              <div class="inline-row">
+                <div>
+                  <div class="row-lbl">Асинхронне дзеркало (Dual-Drive PolyMirror)</div>
+                  <div class="cm-sub">Паралельна резервна копія на другий накопичувач</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="chkMirror" checked /><span class="switch-slider"></span></label>
+              </div>
+              <div class="inline-row">
+                <span class="row-lbl">Включати майстер-шини PGM + Clean у запис</span>
+                <label class="switch"><input type="checkbox" id="chkRecMasters" checked /><span class="switch-slider"></span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- ПРАВОРУЧ: МЕРЕЖА CROSSLINK DIRECT 256CH ТА АУДІОРУШІЙ -->
+          <div class="col-stack">
+            <div class="studio-card">
+              <div class="card-head">
+                <h2 class="card-title">Мережевий міст CrossLink Direct</h2>
+                <span class="status-badge ok">L0 Bit-Exact · 0 XRUN</span>
+              </div>
+              <div class="info-list">
+                <div class="info-row"><span>Слот спільної пам'яті</span><strong class="mono">CrossLink_DAW_Direct</strong></div>
+                <div class="info-row"><span>Канали SHM (In / Out)</span><strong class="mono">256 In / 256 Out</strong></div>
+                <div class="info-row"><span>Відеоміст OBS / LanVid</span><strong class="mono">BroadcastDAW_ChronoAV_v1</strong></div>
+                <div class="info-row"><span>Замок таймлінії</span><strong class="ok-txt mono">0 семплів зсуву</strong></div>
+              </div>
+            </div>
+
+            <div class="studio-card">
+              <div class="card-head">
+                <h3 class="card-title">Аудіорушій та клокінг</h3>
+                <span class="mono muted-txt">0 RT Alloc</span>
+              </div>
+              <div class="inline-row">
+                <span class="row-lbl">Частота дискретизації</span>
+                <div class="seg-track small" id="sysRateSelect">
+                  <button class="seg-btn active" data-val="48000">48 кГц</button>
+                  <button class="seg-btn" data-val="96000">96 кГц</button>
+                </div>
+              </div>
+              <div class="inline-row">
+                <span class="row-lbl">Джерело клоку</span>
+                <div class="seg-track small" id="sysClockSelect">
+                  <button class="seg-btn active" data-val="pure">Pure CrossLink</button>
+                  <button class="seg-btn" data-val="hybrid">Hybrid CoreAudio/ASIO</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Тихе сповіщення (toast) у фірмовому стилі LanVid -->
+    <div class="toast hidden" id="toastMsg"></div>
+
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
