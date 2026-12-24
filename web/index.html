@@ -114,53 +114,73 @@
       <main class="workspace">
 
         <!-- ====================================================================== -->
-        <!-- 1. МІКШЕР (НЕПЕРЕРВНА ПРОКРУТКА + ПЛАГІНИ + ДИНАМІЧНІ ШИНИ/VCA/AUX)    -->
+        <!-- 1. МІКШЕР (АДАПТИВНА СІТКА ВІКОН + DRAG&DROP + СЕНДИ/РЕТЕРНИ/ГРУПИ)   -->
         <!-- ====================================================================== -->
         <section class="tab-view" id="view-mixer">
           <div class="subbar">
             <div class="subbar-left">
-              <!-- Керування присутністю типів смуг прямо на головній сторінці мікшера -->
-              <div class="strip-filter-bar" id="consoleStripToggles" title="Додати або прибрати типи смуг на головному екрані мікшера">
-                <button class="filter-chip active" data-show-type="channels" id="chipShowCh">Канали <span class="chip-cnt mono" id="cntCh">24</span></button>
-                <button class="filter-chip active bus-stem" data-show-type="stems" id="chipShowStems">Стеми (Bus) <span class="chip-cnt mono" id="cntStems">4</span></button>
+              <!-- Керування присутністю типів смуг прямо на головній сторінці -->
+              <div class="strip-filter-bar" id="consoleStripToggles" title="Додати або прибрати типи смуг на головній сторінці">
+                <button class="filter-chip active" data-show-type="channels" id="chipShowCh">Канали <span class="chip-cnt mono" id="cntCh">20</span></button>
+                <button class="filter-chip active bus-stem" data-show-type="stems" id="chipShowStems">Bus / Групи <span class="chip-cnt mono" id="cntStems">4</span></button>
+                <button class="filter-chip active bus-dca" data-show-type="dca" id="chipShowDca">DCA <span class="chip-cnt mono" id="cntDca">2</span></button>
                 <button class="filter-chip active bus-vca" data-show-type="vca" id="chipShowVca">VCA <span class="chip-cnt mono" id="cntVca">2</span></button>
-                <button class="filter-chip bus-aux" data-show-type="aux" id="chipShowAux">Aux / IEM <span class="chip-cnt mono" id="cntAux">4</span></button>
-                <button class="filter-chip bus-mm" data-show-type="mixminus" id="chipShowMm">Mix-Minus <span class="chip-cnt mono" id="cntMm">2</span></button>
+                <button class="filter-chip active bus-aux" data-show-type="aux" id="chipShowAux">Aux <span class="chip-cnt mono" id="cntAux">3</span></button>
+                <button class="filter-chip active bus-ret" data-show-type="returns" id="chipShowRet">FX Returns <span class="chip-cnt mono" id="cntRet">3</span></button>
+                <button class="filter-chip bus-mm" data-show-type="mixminus" id="chipShowMm">N-1 <span class="chip-cnt mono" id="cntMm">2</span></button>
               </div>
 
-              <!-- Швидке додавання нового каналу / шини / VCA / Aux -->
+              <!-- Швидке додавання смуг -->
               <div class="menu-anchor">
-                <button class="primary-btn small-h" id="btnAddStripMenu" title="Додати новий канал, шину, VCA або Aux на головний екран">
+                <button class="primary-btn small-h" id="btnAddStripMenu" title="Додати новий канал, шину, DCA, VCA, Aux або FX Return">
                   + Додати
                 </button>
-                <div class="popover-menu hidden" id="addStripMenu" style="left:0; right:auto; min-width:220px;">
+                <div class="popover-menu hidden" id="addStripMenu" style="left:0; right:auto; min-width:230px;">
                   <div class="pm-section-lbl">Додати на головну сторінку</div>
                   <button class="pm-item" data-add-strip="channel">+ Новий аудіоканал</button>
-                  <button class="pm-item" data-add-strip="stem">+ Нова бас-шина (Stem)</button>
-                  <button class="pm-item" data-add-strip="vca">+ Нова VCA / DCA група</button>
+                  <button class="pm-item" data-add-strip="stem">+ Нова бас-шина (Bus / Stem)</button>
+                  <button class="pm-item" data-add-strip="dca">+ Нова DCA група</button>
+                  <button class="pm-item" data-add-strip="vca">+ Нова VCA група</button>
                   <button class="pm-item" data-add-strip="aux">+ Новий Aux / IEM посил</button>
+                  <button class="pm-item" data-add-strip="return">+ Новий FX Send Return</button>
                   <button class="pm-item" data-add-strip="mixminus">+ Нова шина Mix-Minus (N-1)</button>
                 </div>
               </div>
             </div>
 
             <div class="subbar-right">
-              <span class="meta-chip mono" id="mixerSummaryChip">48 кГц · 24-bit · DSP 11.4% · 0 XRUN</span>
+              <!-- М'ют-групи прямо на головній сторінці -->
+              <div class="mute-groups-bar" id="muteGroupsBar" title="М'ют-групи (миттєве глушіння групи каналів)">
+                <span class="mg-lbl">MG</span>
+                <button class="mg-btn" data-mg="0">1 · Голоси</button>
+                <button class="mg-btn" data-mg="1">2 · Гурт</button>
+                <button class="mg-btn" data-mg="2">3 · Гості</button>
+                <button class="mg-btn" data-mg="3">4 · FX</button>
+              </div>
 
-              <!-- Кнопка налаштування панелей та елементів керування на екрані -->
+              <!-- Розбивка головної сторінки на сітку вікон (Grid Layouts) -->
+              <div class="seg-track small" id="gridLayoutSelect" title="Розбивка головної сторінки на сітку вікон (перетягуй фейдери між вікнами!)">
+                <button class="seg-btn active" data-grid="1">1 Вікно</button>
+                <button class="seg-btn" data-grid="2col">1 | 1</button>
+                <button class="seg-btn" data-grid="1plus2">1 + 2</button>
+                <button class="seg-btn" data-grid="2x2">2 × 2</button>
+                <button class="seg-btn" data-grid="2row">Верх/Низ</button>
+              </div>
+
+              <!-- Кнопка налаштування панелей та елементів керування -->
               <div class="menu-anchor">
                 <button class="secondary-btn" id="btnLayoutCustomizer">
                   <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
                     <rect x="3" y="3" width="6" height="6" rx="1.2" /><rect x="11" y="3" width="6" height="6" rx="1.2" />
                     <rect x="3" y="11" width="6" height="6" rx="1.2" /><rect x="11" y="11" width="6" height="6" rx="1.2" />
                   </svg>
-                  <span>Панелі та елементи</span>
+                  <span>Панелі</span>
                 </button>
                 <div class="popover-menu customizer-pop hidden" id="layoutCustomizer">
                   <div class="pm-section-lbl">Готові компонування</div>
                   <div class="cust-presets">
-                    <button class="tiny-chip" data-layout-preset="minimal">Ефірний мінімум</button>
-                    <button class="tiny-chip active" data-layout-preset="studio">Студійний мікс</button>
+                    <button class="tiny-chip" data-layout-preset="minimal">Мінімум</button>
+                    <button class="tiny-chip active" data-layout-preset="studio">Студія</button>
                     <button class="tiny-chip" data-layout-preset="full">Усі панелі</button>
                   </div>
                   <div class="pm-sep"></div>
@@ -174,6 +194,7 @@
                   <div class="pm-section-lbl">Елементи на лінійці каналу</div>
                   <label class="pm-check"><input type="checkbox" data-strip="trim" /><span>Регулятор входу (Trim)</span></label>
                   <label class="pm-check"><input type="checkbox" data-strip="routing" checked /><span>Шини PGM / CLN</span></label>
+                  <label class="pm-check"><input type="checkbox" data-strip="sends" checked /><span>Сенди, Групи та Returns</span></label>
                   <label class="pm-check"><input type="checkbox" data-strip="plugins" checked /><span>Слоти плагінів (EQ / Clean / Comp)</span></label>
                   <label class="pm-check"><input type="checkbox" data-strip="gr" checked /><span>Смуга компресії (GR)</span></label>
                   <label class="pm-check"><input type="checkbox" data-strip="arm" checked /><span>Кнопка запису (R)</span></label>
@@ -189,15 +210,15 @@
 
               <button class="secondary-btn" id="btnRecQuick">
                 <span class="rec-dot" id="recDotSmall"></span>
-                <span id="recQuickLabel">Запис RF64</span>
+                <span id="recQuickLabel">Запис</span>
               </button>
             </div>
           </div>
 
-          <!-- Основна сцена мікшера: неперервні фейдери + док майстра -->
+          <!-- Основна сцена мікшера: Грід вікон (з Drag & Drop) + Док майстра -->
           <div class="mixer-stage" id="mixerStage">
-            <div class="strips-scroll" id="mixerStrips" title="Прокручуй коліщатком миші або трекпадом для гортання всіх каналів">
-              <!-- Генерується безперервна стрічка каналів -->
+            <div class="console-grid layout-1" id="consoleGrid">
+              <!-- Вікна (1..4) генеруються динамічно в app.js з підтримкою Drag & Drop -->
             </div>
 
             <!-- Модульна панель: Майстер-секція (можна вмикати/вимикати!) -->

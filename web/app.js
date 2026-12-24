@@ -1,17 +1,16 @@
 /*
- * BroadcastDAW v4.3 — Interactive LanVid-Style Studio UI
- * - LanVid UI Scale Pill (- 100% +)
- * - Continuous horizontal scrollable console with Channels + Bus Stems + VCA + Aux + Mix-Minus on one screen
- * - Per-track Plugin Insert Rack (1-click Bypass/Enable + 1-click Floating Plugin Window -> Expand Fullscreen)
- * - Custom Studio Faders (double-click -> 0 dB Unity) + Calibrated dB Scale + Live Peak dBFS readout
- * - Add / Remove Channels, Bus Stems, VCA Groups, Aux/IEM & Mix-Minus dynamically
+ * BroadcastDAW v4.3 — Adaptive Multi-Pane LanVid Console UI
+ * - Responsive desktop / tablet / mobile layout + LanVid UI Scale Pill (- 100% +)
+ * - Multi-Pane Console Grid (1, 1|1, 1+2, 2x2, Top/Bottom) with Drag & Drop of any fader strip between panes
+ * - Separate DCA, VCA, Bus/Stems, Aux, FX Send Returns, Mix-Minus & Mute Groups (MG 1..4) on main console
+ * - Per-channel Plugin Insert Rack + Clickable Sends, Groups & Send Returns with instant jump-highlight
  */
 (() => {
   const BASE_NAMES = [
     "Ведучий 1", "Ведучий 2", "Гість 1", "Гість 2", "Гість 3", "Гість 4",
-    "Вокал Lead", "Бек-вокал 1", "Бек-вокал 2", "Клавіші L", "Клавіші R", "Синтезатор",
+    "Вокал Lead", "Бек-вокал 1", "Клавіші L", "Клавіші R",
     "Гітара Ел.", "Гітара Ак.", "Бас-гітара", "Бочка (Kick)", "Малий (Snare)", "Хай-хет",
-    "Том 1", "Том 2", "Оверхед L", "Оверхед R", "Зал L", "Зал R"
+    "Оверхед L", "Оверхед R", "Зал L", "Зал R"
   ];
 
   const defaultBands = () => [
@@ -30,17 +29,25 @@
     const uid = nextChannelUid++;
     return {
       uid,
+      pane: 0,
       name: customName || (i < BASE_NAMES.length ? BASE_NAMES[i] : `Канал ${uid}`),
-      fader: i < 6 ? 0.0 : i < 16 ? -3.0 : -6.0,
+      fader: i < 6 ? 0.0 : i < 14 ? -3.0 : -6.0,
       mute: false,
       pfl: false,
       arm: i < 16,
       pgm: true,
       clean: i >= 6,
+      // Real broadcast routing assignments
+      stemIdx: i < 6 ? 0 : i < 13 ? 1 : i < 18 ? 2 : 3,
+      dcaIdx: i < 8 ? 0 : 1,
       vcaIdx: i < 6 ? 0 : 1,
+      mgIdx: i < 2 ? 0 : i < 6 ? 2 : i < 18 ? 1 : 3,
+      auxIdx: i < 2 ? 0 : i < 6 ? 1 : 2,
+      auxDb: i < 6 ? -6 : -10,
+      retIdx: i < 8 ? 0 : i < 14 ? 1 : 2,
+      retDb: i < 8 ? -8 : -12,
       level: 0,
       peak: 0,
-      peakHoldDb: -60,
       clipped: false,
       grPct: 0,
       eqOn: true,
@@ -66,15 +73,17 @@
   }
 
   let nextBusUid = 1;
-  function makeBus(type, name, fader = 0.0) {
+  function makeBus(type, name, pane = 1, fader = 0.0) {
     return {
       uid: nextBusUid++,
-      type, // "stem" | "vca" | "aux" | "mixminus"
+      type, // "stem" | "dca" | "vca" | "aux" | "return" | "mixminus"
+      pane,
       name,
       fader,
       mute: false,
       afl: false,
       glueOn: type === "stem",
+      fxOn: type === "return",
       level: 0,
       peak: 0,
       clipped: false,
@@ -85,9 +94,10 @@
     theme: "dark",
     uiScale: 1.0,
     tab: "mixer",
+    gridLayout: "1", // "1" | "2col" | "1plus2" | "2x2" | "2row"
     selectedCh: 0,
     selectedBand: 4,
-    activeModal: null, // null | "dsp" | "clean" | "comp" | "automix" | "master" | "system"
+    activeModal: null,
     onAir: false,
     onAirSec: 0,
     vsc: false,
@@ -108,12 +118,14 @@
     avDelayMs: 40,
     amxGroup: 0,
     dspClipboard: null,
-    // Which strip categories are currently visible on the main mixer page
+    muteGroups: [false, false, false, false],
     showTypes: {
       channels: true,
       stems: true,
+      dca: true,
       vca: true,
-      aux: false,
+      aux: true,
+      returns: true,
       mixminus: false,
     },
     panels: {
@@ -126,31 +138,40 @@
     stripCfg: {
       trim: false,
       routing: true,
+      sends: true,
       plugins: true,
       gr: true,
       arm: true,
       width: "normal",
     },
-    channels: Array.from({ length: 24 }, (_, i) => makeChannel(i)),
+    channels: Array.from({ length: 20 }, (_, i) => makeChannel(i)),
     stems: [
-      makeBus("stem", "Bus · Голоси"),
-      makeBus("stem", "Bus · Гурт"),
-      makeBus("stem", "Bus · Ударні"),
-      makeBus("stem", "Bus · Зал / FX"),
+      makeBus("stem", "Bus · Голоси", 1),
+      makeBus("stem", "Bus · Гурт", 1),
+      makeBus("stem", "Bus · Ударні", 1),
+      makeBus("stem", "Bus · Зал", 1),
+    ],
+    dcas: [
+      makeBus("dca", "DCA 1 · Спікери", 1),
+      makeBus("dca", "DCA 2 · Музика", 1),
     ],
     vcas: [
-      makeBus("vca", "VCA 1 · Ведучі"),
-      makeBus("vca", "VCA 2 · Музика"),
+      makeBus("vca", "VCA 1 · Ведучі", 1),
+      makeBus("vca", "VCA 2 · Інструм.", 1),
     ],
     auxes: [
-      makeBus("aux", "IEM Ведучий 1"),
-      makeBus("aux", "IEM Ведучий 2"),
-      makeBus("aux", "IEM Вокал"),
-      makeBus("aux", "FX Send Plate"),
+      makeBus("aux", "Aux 1 · IEM 1", 2),
+      makeBus("aux", "Aux 2 · IEM 2", 2),
+      makeBus("aux", "Aux 3 · Сцена", 2),
+    ],
+    returns: [
+      makeBus("return", "Ret 1 · Plate", 2),
+      makeBus("return", "Ret 2 · Hall", 2),
+      makeBus("return", "Ret 3 · Delay", 2),
     ],
     mixminuses: [
-      makeBus("mixminus", "N-1 Гість 1"),
-      makeBus("mixminus", "N-1 Студія Б"),
+      makeBus("mixminus", "N-1 Гість 1", 2),
+      makeBus("mixminus", "N-1 Студія Б", 2),
     ],
     lufsHistory: Array.from({ length: 120 }, (_, i) => -14.8 + Math.sin(i * 0.14) * 1.1 + (Math.random() - 0.5) * 0.6),
     ducks: [
@@ -189,13 +210,20 @@
 
   function formatFaderDb(db) {
     if (db <= -59.5) return "-∞";
-    return (db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1));
+    return db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1);
   }
 
   function getSelectedChannel() {
     if (state.channels.length === 0) return null;
     if (state.selectedCh >= state.channels.length) state.selectedCh = state.channels.length - 1;
     return state.channels[state.selectedCh];
+  }
+
+  function paneCountForLayout(layout) {
+    if (layout === "1") return 1;
+    if (layout === "2col" || layout === "2row") return 2;
+    if (layout === "1plus2") return 3;
+    return 4; // 2x2
   }
 
   // ==================== LANVID UI SCALE (- 100% +) ====================
@@ -205,7 +233,7 @@
     $("scaleRoot").style.setProperty("--ui-scale", String(clamped));
     $("btnScaleReset").textContent = `${Math.round(clamped * 100)}%`;
     try { localStorage.setItem("bdaw_ui_scale", String(clamped)); } catch (_) {}
-    if (!silent) toast(`Масштаб інтерфейсу: ${Math.round(clamped * 100)}%`);
+    if (!silent) toast(`Масштаб: ${Math.round(clamped * 100)}%`);
   }
 
   // ==================== NAVIGATION & THEME ====================
@@ -216,9 +244,7 @@
       b.classList.toggle("active", act);
       b.setAttribute("aria-selected", act ? "true" : "false");
     });
-    document.querySelectorAll(".tab-view").forEach((v) => {
-      v.classList.toggle("hidden", v.id !== `view-${tab}`);
-    });
+    document.querySelectorAll(".tab-view").forEach((v) => v.classList.toggle("hidden", v.id !== `view-${tab}`));
     if (tab === "dsp") {
       initDspChannelDropdown();
       syncDspInspector();
@@ -239,7 +265,7 @@
     drawLufsHistory();
   }
 
-  // ==================== MODULAR LAYOUT & STRIP COUNTS ====================
+  // ==================== LAYOUT, FILTER CHIPS & MUTE GROUPS ====================
   function applyModularLayout() {
     $("panelMasterDock").classList.toggle("hidden", !state.panels.masterDock);
     $("mixerStage").classList.toggle("no-master", !state.panels.masterDock);
@@ -256,21 +282,40 @@
     setSeg("stripWidthSelect", state.stripCfg.width);
 
     syncStripFilterChips();
+    syncMuteGroupButtons();
     syncDockedDspAndFx();
   }
 
   function syncStripFilterChips() {
     $("cntCh").textContent = String(state.channels.length);
     $("cntStems").textContent = String(state.stems.length);
+    $("cntDca").textContent = String(state.dcas.length);
     $("cntVca").textContent = String(state.vcas.length);
     $("cntAux").textContent = String(state.auxes.length);
+    $("cntRet").textContent = String(state.returns.length);
     $("cntMm").textContent = String(state.mixminuses.length);
 
     $("chipShowCh").classList.toggle("active", state.showTypes.channels);
     $("chipShowStems").classList.toggle("active", state.showTypes.stems);
+    $("chipShowDca").classList.toggle("active", state.showTypes.dca);
     $("chipShowVca").classList.toggle("active", state.showTypes.vca);
     $("chipShowAux").classList.toggle("active", state.showTypes.aux);
+    $("chipShowRet").classList.toggle("active", state.showTypes.returns);
     $("chipShowMm").classList.toggle("active", state.showTypes.mixminus);
+  }
+
+  function syncMuteGroupButtons() {
+    $("muteGroupsBar").querySelectorAll(".mg-btn").forEach((btn) => {
+      const idx = Number(btn.dataset.mg);
+      btn.classList.toggle("muted", !!state.muteGroups[idx]);
+    });
+  }
+
+  function toggleMuteGroup(idx) {
+    state.muteGroups[idx] = !state.muteGroups[idx];
+    syncMuteGroupButtons();
+    renderConsoleGrid();
+    toast(`М'ют-група MG ${idx + 1}: ${state.muteGroups[idx] ? "ЗАГЛУШЕНО" : "АКТИВНА"}`);
   }
 
   function syncDockedDspAndFx() {
@@ -290,37 +335,53 @@
       const b = document.createElement("button");
       b.className = "toggle-chip" + (f.on ? " active" : "");
       b.textContent = f.name.split(" · ")[0] + (f.on ? " ON" : "");
-      b.addEventListener("click", () => {
-        f.on = !f.on;
-        syncDockedDspAndFx();
-        renderAutomixAndFx();
-      });
+      b.addEventListener("click", () => { f.on = !f.on; syncDockedDspAndFx(); renderAutomixAndFx(); });
       fxWrap.appendChild(b);
     });
   }
 
-  // ==================== CONSOLIDATED CONSOLE RENDERER (CHANNELS + BUSES + VCA + AUX + N-1) ====================
+  // ==================== JUMP-TO-STRIP HELPER (FROM CHANNEL SENDS / GROUPS / RETURNS) ====================
+  const stripDomByKey = new Map();
+
+  function jumpToStrip(typeKey, showTypeProp, uid) {
+    if (!state.showTypes[showTypeProp]) {
+      state.showTypes[showTypeProp] = true;
+      syncStripFilterChips();
+      renderConsoleGrid();
+    }
+    const el = stripDomByKey.get(`${typeKey}_${uid}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    el.classList.remove("jump-highlight");
+    void el.offsetWidth;
+    el.classList.add("jump-highlight");
+  }
+
+  // ==================== MULTI-PANE CONSOLE GRID + DRAG & DROP ====================
   const meterCanvases = new Map();
   const peakReadouts = new Map();
   const grBars = new Map();
+  let draggedStripRef = null; // { kind: "channel"|"bus", uid: number }
 
   const SCALE_HTML = `
     <div class="fader-scale" aria-hidden="true">
-      <span>+12</span>
-      <span class="tick-zero">0</span>
-      <span>-10</span>
-      <span>-20</span>
-      <span>-40</span>
-      <span>-∞</span>
+      <span>+12</span><span class="tick-zero">0</span><span>-10</span><span>-20</span><span>-40</span><span>-∞</span>
     </div>
   `;
 
   function buildChannelStrip(ch, idx) {
     const strip = document.createElement("div");
     strip.className = `ch-strip width-${state.stripCfg.width}` + (state.selectedCh === idx ? " selected" : "");
+    strip.draggable = true;
 
     const cleanActive = ch.denoise || ch.gate || ch.deess || ch.dehum;
     const compLabel = ch.compMode === "opto" ? "Opto" : "VCA";
+    const stem = state.stems[ch.stemIdx];
+    const dca = state.dcas[ch.dcaIdx];
+    const vca = state.vcas[ch.vcaIdx];
+    const aux = state.auxes[ch.auxIdx];
+    const ret = state.returns[ch.retIdx];
+    const mgMuted = !!state.muteGroups[ch.mgIdx];
 
     const trimHtml = state.stripCfg.trim
       ? `<div class="ch-trim-row"><span>Tr</span><input type="range" class="ch-trim-in" min="-24" max="36" step="1" value="${ch.trim}" /></div>`
@@ -332,30 +393,41 @@
          </div>`
       : "";
 
-    // Real per-track Plugin Insert Rack (1-click power dot + 1-click plugin popup)
+    // Clickable Sends, Groups (Bus / DCA / VCA / MG) & Send Returns info right on each channel!
+    const sendsHtml = state.stripCfg.sends
+      ? `<div class="ch-links-box">
+           <div class="ch-link-row">
+             ${stem ? `<button class="route-tag t-bus" data-jump-bus="${stem.uid}" title="Перейти до ${stem.name}">${stem.name.replace("Bus · ", "B:")}</button>` : ""}
+             ${dca ? `<button class="route-tag t-dca" data-jump-dca="${dca.uid}" title="Перейти до ${dca.name}">DCA${ch.dcaIdx + 1}</button>` : ""}
+             ${vca ? `<button class="route-tag t-vca" data-jump-vca="${vca.uid}" title="Перейти до ${vca.name}">VCA${ch.vcaIdx + 1}</button>` : ""}
+             <button class="route-tag t-mg ${mgMuted ? "mg-active" : ""}" data-toggle-mg="${ch.mgIdx}" title="М'ют-група MG ${ch.mgIdx + 1}">MG${ch.mgIdx + 1}</button>
+           </div>
+           <div class="ch-link-row">
+             ${aux ? `<button class="route-tag t-aux" data-jump-aux="${aux.uid}" title="Посил у ${aux.name} (${ch.auxDb} dB)">Aux${ch.auxIdx + 1} ${ch.auxDb}</button>` : ""}
+             ${ret ? `<button class="route-tag t-ret" data-jump-ret="${ret.uid}" title="Send Return → ${ret.name} (${ch.retDb} dB)">Ret:${ret.name.split(" · ")[1] || "FX"}</button>` : ""}
+           </div>
+         </div>`
+      : "";
+
     const pluginsHtml = state.stripCfg.plugins
-      ? `<div class="plugin-rack" title="Кружечок — вкл/викл плагін · Назва — відкрити налаштування">
+      ? `<div class="plugin-rack">
            <div class="plugin-slot ${ch.eqOn ? "active" : ""}">
              <button class="plugin-pwr" data-pwr="eq" title="Вкл / Викл 8-Band EQ"></button>
              <button class="plugin-open" data-open="dsp">8-Band EQ</button>
            </div>
            <div class="plugin-slot ${cleanActive ? "active" : ""}">
-             <button class="plugin-pwr" data-pwr="clean" title="Вкл / Викл Чистку мови"></button>
+             <button class="plugin-pwr" data-pwr="clean" title="Вкл / Викл Чистку"></button>
              <button class="plugin-open" data-open="clean">Clean / Gate</button>
            </div>
            <div class="plugin-slot ${ch.compOn ? "active" : ""}">
              <button class="plugin-pwr" data-pwr="comp" title="Вкл / Викл Компресор"></button>
              <button class="plugin-open" data-open="comp">${compLabel} Comp</button>
            </div>
-           <div class="plugin-slot ${ch.riderOn ? "active" : ""}">
-             <button class="plugin-pwr" data-pwr="rider" title="Вкл / Викл Speech Rider"></button>
-             <button class="plugin-open" data-open="comp">Speech Rider</button>
-           </div>
          </div>`
       : "";
 
     const grHtml = state.stripCfg.gr
-      ? `<div class="ch-gr-bar" title="Gain Reduction (компресія)"><div class="ch-gr-fill"></div></div>`
+      ? `<div class="ch-gr-bar"><div class="ch-gr-fill"></div></div>`
       : "";
     const actionsCols = state.stripCfg.arm ? "repeat(3, 1fr)" : "1fr 1fr";
     const armBtnHtml = state.stripCfg.arm
@@ -365,111 +437,118 @@
     strip.innerHTML = `
       <div class="ch-top">
         <div class="ch-head-row">
-          <span class="mono">${String(idx + 1).padStart(2, "0")}${ch.failover === "auto" ? " · A/B" : ""}</span>
+          <span class="mono"><span class="drag-grip" title="Перетягни у будь-яке вікно сітки">⠿</span>${String(idx + 1).padStart(2, "0")}</span>
           <button class="strip-del-btn" data-act="del" title="Прибрати канал">×</button>
         </div>
-        <div class="ch-name" title="Подвійний клік — відкрити DSP каналу">${ch.name}</div>
+        <div class="ch-name" title="Подвійний клік — відкрити DSP">${ch.name}</div>
         ${trimHtml}
         ${routingHtml}
+        ${sendsHtml}
         ${pluginsHtml}
         ${grHtml}
       </div>
       <div class="ch-fader-area">
         ${SCALE_HTML}
         <div class="fader-col">
-          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${ch.fader}" title="Подвійний клік — скинути на 0.0 dB" />
+          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${ch.fader}" title="Подвійний клік — 0.0 dB" />
         </div>
         <canvas class="ch-meter" width="10" height="145"></canvas>
       </div>
       <div class="ch-readouts mono">
         <span class="ch-db-val">${formatFaderDb(ch.fader)}</span>
-        <span class="ch-peak-val" title="Піковий рівень сигналу (dBFS) — клік скидає CLIP">-18.0</span>
+        <span class="ch-peak-val" title="Піковий рівень (dBFS)">-18.0</span>
       </div>
       <div class="ch-actions" style="grid-template-columns:${actionsCols}">
-        <button class="tiny-btn ${ch.mute ? "mute-on" : ""}" data-act="mute">M</button>
+        <button class="tiny-btn ${ch.mute || mgMuted ? "mute-on" : ""}" data-act="mute">M</button>
         <button class="tiny-btn ${ch.pfl ? "cue-on" : ""}" data-act="pfl">PFL</button>
         ${armBtnHtml}
       </div>
     `;
 
+    // Drag start/end (block drag when interacting with sliders)
+    strip.addEventListener("dragstart", (e) => {
+      if (e.target && e.target.tagName === "INPUT") { e.preventDefault(); return; }
+      draggedStripRef = { kind: "channel", uid: ch.uid };
+      strip.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+    });
+    strip.addEventListener("dragend", () => {
+      strip.classList.remove("dragging");
+      draggedStripRef = null;
+    });
+
     strip.addEventListener("mousedown", () => {
       if (state.selectedCh !== idx) {
         state.selectedCh = idx;
-        $("mixerStrips").querySelectorAll(".ch-strip.selected").forEach((s) => s.classList.remove("selected"));
+        $("consoleGrid").querySelectorAll(".ch-strip.selected").forEach((s) => s.classList.remove("selected"));
         strip.classList.add("selected");
         syncDockedDspAndFx();
       }
     });
 
-    strip.querySelector(".ch-name").addEventListener("dblclick", () => {
-      state.selectedCh = idx;
-      openPluginModal("dsp");
-    });
+    strip.querySelector(".ch-name").addEventListener("dblclick", () => { state.selectedCh = idx; openPluginModal("dsp"); });
 
-    // Delete channel (respects ON AIR safety lock)
     strip.querySelector('[data-act="del"]').addEventListener("click", (e) => {
       e.stopPropagation();
-      if (state.onAir) { toast("Заблоковано в ON AIR: видалення каналів заборонено в ефірі"); return; }
-      if (state.channels.length <= 1) { toast("Має залишитись хоча б один канал"); return; }
-      const removed = state.channels.splice(idx, 1)[0];
+      if (state.onAir) { toast("Заблоковано в ON AIR"); return; }
+      if (state.channels.length <= 1) return;
+      const rem = state.channels.splice(idx, 1)[0];
       if (state.selectedCh >= state.channels.length) state.selectedCh = state.channels.length - 1;
-      syncStripFilterChips();
-      initDspChannelDropdown();
-      renderMixerStrips();
-      toast(`Канал «${removed.name}» прибрано`);
+      syncStripFilterChips(); initDspChannelDropdown(); renderConsoleGrid();
+      toast(`Канал «${rem.name}» прибрано`);
     });
 
-    // Plugin insert bypass & open handlers
+    // Clickable route badges -> Jump directly to Bus / DCA / VCA / Aux / Return or toggle MG!
+    const bindJump = (attr, typeKey, showProp) => {
+      const b = strip.querySelector(`[${attr}]`);
+      if (b) b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpToStrip(typeKey, showProp, Number(b.getAttribute(attr)));
+      });
+    };
+    bindJump("data-jump-bus", "bus", "stems");
+    bindJump("data-jump-dca", "bus", "dca");
+    bindJump("data-jump-vca", "bus", "vca");
+    bindJump("data-jump-aux", "bus", "aux");
+    bindJump("data-jump-ret", "bus", "returns");
+
+    const mgBtn = strip.querySelector("[data-toggle-mg]");
+    if (mgBtn) mgBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMuteGroup(Number(mgBtn.dataset.toggleMg)); });
+
+    // Plugins
     strip.querySelectorAll("[data-pwr]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const which = btn.dataset.pwr;
-        if (which === "eq") ch.eqOn = !ch.eqOn;
-        else if (which === "comp") ch.compOn = !ch.compOn;
-        else if (which === "rider") ch.riderOn = !ch.riderOn;
-        else if (which === "clean") {
-          const next = !(ch.denoise || ch.gate || ch.deess || ch.dehum);
-          ch.denoise = next; ch.gate = next; ch.deess = next;
-        }
-        renderMixerStrips();
-        syncDockedDspAndFx();
+        const w = btn.dataset.pwr;
+        if (w === "eq") ch.eqOn = !ch.eqOn;
+        else if (w === "comp") ch.compOn = !ch.compOn;
+        else if (w === "clean") { const n = !(ch.denoise || ch.gate || ch.deess || ch.dehum); ch.denoise = n; ch.gate = n; ch.deess = n; }
+        renderConsoleGrid(); syncDockedDspAndFx();
       });
     });
-
     strip.querySelectorAll("[data-open]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        state.selectedCh = idx;
-        openPluginModal(btn.dataset.open);
-      });
+      btn.addEventListener("click", (e) => { e.stopPropagation(); state.selectedCh = idx; openPluginModal(btn.dataset.open); });
     });
 
     const trimEl = strip.querySelector(".ch-trim-in");
     if (trimEl) trimEl.addEventListener("input", (e) => { ch.trim = Number(e.target.value); });
 
     const bindBtn = (sel, fn) => { const b = strip.querySelector(sel); if (b) b.addEventListener("click", fn); };
-    bindBtn('[data-act="pgm"]', () => { ch.pgm = !ch.pgm; renderMixerStrips(); });
-    bindBtn('[data-act="clean"]', () => { ch.clean = !ch.clean; renderMixerStrips(); });
-    bindBtn('[data-act="mute"]', () => { ch.mute = !ch.mute; renderMixerStrips(); });
-    bindBtn('[data-act="pfl"]', () => { ch.pfl = !ch.pfl; syncCuePill(); renderMixerStrips(); });
-    bindBtn('[data-act="arm"]', () => { ch.arm = !ch.arm; renderMixerStrips(); });
+    bindBtn('[data-act="pgm"]', () => { ch.pgm = !ch.pgm; renderConsoleGrid(); });
+    bindBtn('[data-act="clean"]', () => { ch.clean = !ch.clean; renderConsoleGrid(); });
+    bindBtn('[data-act="mute"]', () => { ch.mute = !ch.mute; renderConsoleGrid(); });
+    bindBtn('[data-act="pfl"]', () => { ch.pfl = !ch.pfl; syncCuePill(); renderConsoleGrid(); });
+    bindBtn('[data-act="arm"]', () => { ch.arm = !ch.arm; renderConsoleGrid(); });
 
     const fader = strip.querySelector(".v-fader");
     const dbEl = strip.querySelector(".ch-db-val");
-    fader.addEventListener("input", (e) => {
-      ch.fader = Number(e.target.value);
-      dbEl.textContent = formatFaderDb(ch.fader);
-    });
-    fader.addEventListener("dblclick", () => {
-      ch.fader = 0.0;
-      fader.value = "0";
-      dbEl.textContent = "0.0";
-      toast(`${ch.name}: фейдер 0.0 dB (Unity)`);
-    });
+    fader.addEventListener("input", (e) => { ch.fader = Number(e.target.value); dbEl.textContent = formatFaderDb(ch.fader); });
+    fader.addEventListener("dblclick", () => { ch.fader = 0; fader.value = "0"; dbEl.textContent = "0.0"; });
 
     const pkEl = strip.querySelector(".ch-peak-val");
     pkEl.addEventListener("click", () => { ch.clipped = false; ch.peak = 0; });
 
+    stripDomByKey.set(`ch_${ch.uid}`, strip);
     meterCanvases.set(`ch_${ch.uid}`, strip.querySelector(".ch-meter"));
     peakReadouts.set(`ch_${ch.uid}`, pkEl);
     const grFill = strip.querySelector(".ch-gr-fill");
@@ -480,35 +559,33 @@
   function buildBusStrip(bus, arr, idx) {
     const strip = document.createElement("div");
     strip.className = `ch-strip type-${bus.type} width-${state.stripCfg.width}`;
-    const typeLabel =
-      bus.type === "stem" ? "BUS" :
-      bus.type === "vca" ? "VCA" :
-      bus.type === "aux" ? "AUX" : "N-1";
+    strip.draggable = true;
 
-    const busPluginHtml = bus.type === "stem"
-      ? `<div class="plugin-rack">
-           <div class="plugin-slot ${bus.glueOn ? "active" : ""}">
-             <button class="plugin-pwr" data-bus-glue="1" title="Вкл / Викл Bus Glue Компресор"></button>
-             <button class="plugin-open" data-bus-open="1">Bus Glue</button>
-           </div>
-         </div>`
-      : bus.type === "vca"
-      ? `<div class="cm-sub" style="text-align:center; padding:4px 0;">Керує групою</div>`
-      : "";
+    const tagMap = { stem: "BUS", dca: "DCA", vca: "VCA", aux: "AUX", return: "RET", mixminus: "N-1" };
+    const extraHtml =
+      bus.type === "stem"
+        ? `<div class="plugin-rack"><div class="plugin-slot ${bus.glueOn ? "active" : ""}"><button class="plugin-pwr" data-bus-glue="1"></button><button class="plugin-open" data-bus-open="comp">Bus Glue</button></div></div>`
+        : bus.type === "return"
+        ? `<div class="plugin-rack"><div class="plugin-slot ${bus.fxOn ? "active" : ""}"><button class="plugin-pwr" data-ret-fx="1"></button><button class="plugin-open" data-bus-open="automix">Spatial FX</button></div></div>`
+        : bus.type === "dca"
+        ? `<div class="cm-sub" style="text-align:center;">Цифровий контролер</div>`
+        : bus.type === "vca"
+        ? `<div class="cm-sub" style="text-align:center;">VCA-група підсилення</div>`
+        : "";
 
     strip.innerHTML = `
       <div class="ch-top">
         <div class="ch-head-row">
-          <span class="mono">${typeLabel} ${idx + 1}</span>
-          <button class="strip-del-btn" data-act="bdel" title="Прибрати шину з головної сторінки">×</button>
+          <span class="mono"><span class="drag-grip" title="Перетягни у будь-яке вікно сітки">⠿</span>${tagMap[bus.type]} ${idx + 1}</span>
+          <button class="strip-del-btn" data-act="bdel" title="Прибрати">×</button>
         </div>
         <div class="ch-name">${bus.name}</div>
-        ${busPluginHtml}
+        ${extraHtml}
       </div>
       <div class="ch-fader-area">
         ${SCALE_HTML}
         <div class="fader-col">
-          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${bus.fader}" title="Подвійний клік — скинути на 0.0 dB" />
+          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${bus.fader}" title="Подвійний клік — 0.0 dB" />
         </div>
         <canvas class="ch-meter" width="10" height="145"></canvas>
       </div>
@@ -522,90 +599,153 @@
       </div>
     `;
 
+    strip.addEventListener("dragstart", (e) => {
+      if (e.target && e.target.tagName === "INPUT") { e.preventDefault(); return; }
+      draggedStripRef = { kind: "bus", uid: bus.uid };
+      strip.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+    });
+    strip.addEventListener("dragend", () => { strip.classList.remove("dragging"); draggedStripRef = null; });
+
     strip.querySelector('[data-act="bdel"]').addEventListener("click", (e) => {
       e.stopPropagation();
       if (state.onAir) { toast("Заблоковано в ON AIR"); return; }
       const rem = arr.splice(idx, 1)[0];
-      syncStripFilterChips();
-      renderMixerStrips();
+      syncStripFilterChips(); renderConsoleGrid();
       toast(`Прибрано «${rem.name}»`);
     });
 
     const gluePwr = strip.querySelector("[data-bus-glue]");
-    if (gluePwr) gluePwr.addEventListener("click", () => { bus.glueOn = !bus.glueOn; renderMixerStrips(); });
-    const glueOpen = strip.querySelector("[data-bus-open]");
-    if (glueOpen) glueOpen.addEventListener("click", () => openPluginModal("comp"));
+    if (gluePwr) gluePwr.addEventListener("click", () => { bus.glueOn = !bus.glueOn; renderConsoleGrid(); });
+    const retPwr = strip.querySelector("[data-ret-fx]");
+    if (retPwr) retPwr.addEventListener("click", () => { bus.fxOn = !bus.fxOn; renderConsoleGrid(); });
+    const openBtn = strip.querySelector("[data-bus-open]");
+    if (openBtn) openBtn.addEventListener("click", () => openPluginModal(openBtn.dataset.busOpen));
 
-    strip.querySelector('[data-act="bmute"]').addEventListener("click", () => { bus.mute = !bus.mute; renderMixerStrips(); });
-    strip.querySelector('[data-act="bafl"]').addEventListener("click", () => { bus.afl = !bus.afl; syncCuePill(); renderMixerStrips(); });
+    strip.querySelector('[data-act="bmute"]').addEventListener("click", () => { bus.mute = !bus.mute; renderConsoleGrid(); });
+    strip.querySelector('[data-act="bafl"]').addEventListener("click", () => { bus.afl = !bus.afl; syncCuePill(); renderConsoleGrid(); });
 
     const fader = strip.querySelector(".v-fader");
     const dbEl = strip.querySelector(".ch-db-val");
-    fader.addEventListener("input", (e) => {
-      bus.fader = Number(e.target.value);
-      dbEl.textContent = formatFaderDb(bus.fader);
-    });
-    fader.addEventListener("dblclick", () => {
-      bus.fader = 0.0;
-      fader.value = "0";
-      dbEl.textContent = "0.0";
-      toast(`${bus.name}: фейдер 0.0 dB (Unity)`);
-    });
+    fader.addEventListener("input", (e) => { bus.fader = Number(e.target.value); dbEl.textContent = formatFaderDb(bus.fader); });
+    fader.addEventListener("dblclick", () => { bus.fader = 0; fader.value = "0"; dbEl.textContent = "0.0"; });
 
     const pkEl = strip.querySelector(".ch-peak-val");
     pkEl.addEventListener("click", () => { bus.clipped = false; });
 
+    stripDomByKey.set(`bus_${bus.uid}`, strip);
     meterCanvases.set(`bus_${bus.uid}`, strip.querySelector(".ch-meter"));
     peakReadouts.set(`bus_${bus.uid}`, pkEl);
     return strip;
   }
 
-  function renderMixerStrips() {
-    const wrap = $("mixerStrips");
-    const prevScroll = wrap.scrollLeft;
-    wrap.innerHTML = "";
+  function findStripItem(ref) {
+    if (!ref) return null;
+    if (ref.kind === "channel") return state.channels.find((c) => c.uid === ref.uid) || null;
+    const all = [...state.stems, ...state.dcas, ...state.vcas, ...state.auxes, ...state.returns, ...state.mixminuses];
+    return all.find((b) => b.uid === ref.uid) || null;
+  }
+
+  function renderConsoleGrid() {
+    const grid = $("consoleGrid");
+    const nPanes = paneCountForLayout(state.gridLayout);
+    const prevScrolls = Array.from(grid.querySelectorAll(".pane-strips")).map((el) => el.scrollLeft);
+
+    grid.className = `console-grid layout-${state.gridLayout}`;
+    grid.innerHTML = "";
+    stripDomByKey.clear();
     meterCanvases.clear();
     peakReadouts.clear();
     grBars.clear();
 
-    let appendedAny = false;
-    const addDividerIfNeeded = () => {
-      if (appendedAny) {
+    const paneTitles = [
+      nPanes === 1 ? "Головна консоль (перетягування доступне в сітці 1|1, 1+2, 2×2)" : "Вікно 1 · Основна секція",
+      "Вікно 2 · Шини / DCA / VCA",
+      "Вікно 3 · Aux / FX Returns",
+      "Вікно 4 · Додаткова зона",
+    ];
+
+    const paneContainers = [];
+    for (let p = 0; p < nPanes; p++) {
+      const paneEl = document.createElement("div");
+      paneEl.className = "grid-pane";
+      paneEl.dataset.paneIdx = String(p);
+
+      const bar = document.createElement("div");
+      bar.className = "pane-bar";
+      bar.innerHTML = `<span class="pane-bar-title">${paneTitles[p]}</span><span class="pane-bar-hint mono" data-pane-cnt="${p}">0 смуг</span>`;
+      paneEl.appendChild(bar);
+
+      const stripsEl = document.createElement("div");
+      stripsEl.className = "pane-strips";
+      stripsEl.addEventListener("wheel", (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          stripsEl.scrollLeft += e.deltaY * 1.25;
+        }
+      }, { passive: false });
+
+      // Drag & Drop target
+      paneEl.addEventListener("dragover", (e) => {
+        if (!draggedStripRef) return;
+        e.preventDefault();
+        paneEl.classList.add("drag-over");
+      });
+      paneEl.addEventListener("dragleave", () => paneEl.classList.remove("drag-over"));
+      paneEl.addEventListener("drop", (e) => {
+        e.preventDefault();
+        paneEl.classList.remove("drag-over");
+        const item = findStripItem(draggedStripRef);
+        if (item && item.pane !== p) {
+          item.pane = p;
+          renderConsoleGrid();
+          toast(`Перенесено «${item.name}» у Вікно ${p + 1}`);
+        }
+      });
+
+      paneEl.appendChild(stripsEl);
+      grid.appendChild(paneEl);
+      paneContainers.push({ stripsEl, count: 0, lastCat: null });
+    }
+
+    const placeInPane = (paneIdx, cat, node) => {
+      const target = nPanes === 1 ? 0 : Math.min(nPanes - 1, Math.max(0, paneIdx));
+      const box = paneContainers[target];
+      if (box.lastCat && box.lastCat !== cat) {
         const div = document.createElement("div");
         div.className = "console-divider";
-        wrap.appendChild(div);
+        box.stripsEl.appendChild(div);
       }
-      appendedAny = true;
+      box.lastCat = cat;
+      box.stripsEl.appendChild(node);
+      box.count++;
     };
 
-    if (state.showTypes.channels && state.channels.length > 0) {
-      addDividerIfNeeded();
-      state.channels.forEach((ch, idx) => wrap.appendChild(buildChannelStrip(ch, idx)));
-    }
-    if (state.showTypes.stems && state.stems.length > 0) {
-      addDividerIfNeeded();
-      state.stems.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.stems, idx)));
-    }
-    if (state.showTypes.vca && state.vcas.length > 0) {
-      addDividerIfNeeded();
-      state.vcas.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.vcas, idx)));
-    }
-    if (state.showTypes.aux && state.auxes.length > 0) {
-      addDividerIfNeeded();
-      state.auxes.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.auxes, idx)));
-    }
-    if (state.showTypes.mixminus && state.mixminuses.length > 0) {
-      addDividerIfNeeded();
-      state.mixminuses.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.mixminuses, idx)));
-    }
+    if (state.showTypes.channels) state.channels.forEach((ch, i) => placeInPane(ch.pane, "ch", buildChannelStrip(ch, i)));
+    if (state.showTypes.stems) state.stems.forEach((b, i) => placeInPane(b.pane, "stem", buildBusStrip(b, state.stems, i)));
+    if (state.showTypes.dca) state.dcas.forEach((b, i) => placeInPane(b.pane, "dca", buildBusStrip(b, state.dcas, i)));
+    if (state.showTypes.vca) state.vcas.forEach((b, i) => placeInPane(b.pane, "vca", buildBusStrip(b, state.vcas, i)));
+    if (state.showTypes.aux) state.auxes.forEach((b, i) => placeInPane(b.pane, "aux", buildBusStrip(b, state.auxes, i)));
+    if (state.showTypes.returns) state.returns.forEach((b, i) => placeInPane(b.pane, "ret", buildBusStrip(b, state.returns, i)));
+    if (state.showTypes.mixminus) state.mixminuses.forEach((b, i) => placeInPane(b.pane, "mm", buildBusStrip(b, state.mixminuses, i)));
 
-    wrap.scrollLeft = prevScroll;
+    paneContainers.forEach((box, p) => {
+      const cntEl = grid.querySelector(`[data-pane-cnt="${p}"]`);
+      if (cntEl) cntEl.textContent = `${box.count} смуг`;
+      if (box.count === 0) {
+        const empty = document.createElement("div");
+        empty.className = "pane-empty";
+        empty.textContent = "Перетягни сюди будь-який канал, шину, DCA, VCA або Aux (за ручку ⠿)";
+        box.stripsEl.appendChild(empty);
+      }
+      if (prevScrolls[p]) box.stripsEl.scrollLeft = prevScrolls[p];
+    });
   }
 
   function syncCuePill() {
     let cnt = (state.pgmAfl ? 1 : 0) + (state.cleanAfl ? 1 : 0);
     state.channels.forEach((c) => { if (c.pfl) cnt++; });
-    [...state.stems, ...state.vcas, ...state.auxes, ...state.mixminuses].forEach((b) => { if (b.afl) cnt++; });
+    [...state.stems, ...state.dcas, ...state.vcas, ...state.auxes, ...state.returns, ...state.mixminuses].forEach((b) => { if (b.afl) cnt++; });
     $("btnClearCue").classList.toggle("hidden", cnt === 0);
     $("cuePillLabel").textContent = `CUE · ${cnt}`;
   }
@@ -627,7 +767,7 @@
       const band = ch.bands[state.selectedBand];
       body.innerHTML = `
         <div class="inline-row">
-          <span class="row-lbl">8-смуговий ZDF / Dynamic EQ + Pre/Post RTA</span>
+          <span class="row-lbl">8-смуговий ZDF / Dynamic EQ + RTA</span>
           <div class="card-head-actions">
             <button class="secondary-btn" id="mBtnKillFb">Kill Feedback</button>
             <label class="switch small"><input type="checkbox" id="mChkEqOn" ${ch.eqOn ? "checked" : ""} /><span class="switch-slider"></span></label>
@@ -654,7 +794,7 @@
         btn.addEventListener("click", () => { state.selectedBand = i; openPluginModal("dsp"); });
         bandsRow.appendChild(btn);
       });
-      $("mChkEqOn").addEventListener("change", (e) => { ch.eqOn = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); drawEqCanvas($("modalEqCanvas")); });
+      $("mChkEqOn").addEventListener("change", (e) => { ch.eqOn = e.target.checked; renderConsoleGrid(); syncDockedDspAndFx(); drawEqCanvas($("modalEqCanvas")); });
       $("mRngFreq").addEventListener("input", (e) => {
         band.freq = Number(e.target.value);
         $("mValFreq").textContent = band.freq >= 1000 ? `${(band.freq / 1000).toFixed(2)} кГц` : `${band.freq} Гц`;
@@ -666,97 +806,61 @@
         drawEqCanvas($("modalEqCanvas"));
       });
       $("mBtnKillFb").addEventListener("click", () => {
-        ch.bands[5].freq = 2840; ch.bands[5].gain = -12; ch.bands[5].q = 10;
-        state.selectedBand = 5;
-        openPluginModal("dsp");
-        toast("Резонанс 2.84 кГц вирізано");
+        ch.bands[5].freq = 2840; ch.bands[5].gain = -12; ch.bands[5].q = 10; state.selectedBand = 5;
+        openPluginModal("dsp"); toast("Резонанс 2.84 кГц вирізано");
       });
       requestAnimationFrame(() => drawEqCanvas($("modalEqCanvas")));
-
     } else if (kind === "clean") {
       badge.textContent = "ЧИСТКА МОВИ";
       title.textContent = `De-Hum / Denoiser / Gate / De-Esser · ${ch.name}`;
       targetTab = "dsp";
       body.innerHTML = `
         <div class="clean-toggles-grid">
-          <div class="clean-mod">
-            <div class="cm-head"><span>De-Hum 50 Гц</span><label class="switch small"><input type="checkbox" id="mcDeHum" ${ch.dehum ? "checked" : ""} /><span class="switch-slider"></span></label></div>
-            <span class="cm-sub">Адаптивний режектор до 8 гармонік</span>
-          </div>
-          <div class="clean-mod">
-            <div class="cm-head"><span>Bark Шумодав</span><label class="switch small"><input type="checkbox" id="mcDenoise" ${ch.denoise ? "checked" : ""} /><span class="switch-slider"></span></label></div>
-            <input type="range" id="mcRngDn" min="0" max="18" step="1" value="${ch.denoiseDb}" />
-          </div>
-          <div class="clean-mod">
-            <div class="cm-head"><span>De-Bleed Gate</span><label class="switch small"><input type="checkbox" id="mcGate" ${ch.gate ? "checked" : ""} /><span class="switch-slider"></span></label></div>
-            <input type="range" id="mcRngGate" min="-70" max="-20" step="1" value="${ch.gateThr}" />
-          </div>
-          <div class="clean-mod">
-            <div class="cm-head"><span>Split De-Esser</span><label class="switch small"><input type="checkbox" id="mcDeEss" ${ch.deess ? "checked" : ""} /><span class="switch-slider"></span></label></div>
-            <input type="range" id="mcRngDeEss" min="0" max="16" step="1" value="${ch.deessDb}" />
-          </div>
+          <div class="clean-mod"><div class="cm-head"><span>De-Hum 50 Гц</span><label class="switch small"><input type="checkbox" id="mcDeHum" ${ch.dehum ? "checked" : ""} /><span class="switch-slider"></span></label></div><span class="cm-sub">Адаптивний режектор до 8 гармонік</span></div>
+          <div class="clean-mod"><div class="cm-head"><span>Bark Шумодав</span><label class="switch small"><input type="checkbox" id="mcDenoise" ${ch.denoise ? "checked" : ""} /><span class="switch-slider"></span></label></div><input type="range" id="mcRngDn" min="0" max="18" step="1" value="${ch.denoiseDb}" /></div>
+          <div class="clean-mod"><div class="cm-head"><span>De-Bleed Gate</span><label class="switch small"><input type="checkbox" id="mcGate" ${ch.gate ? "checked" : ""} /><span class="switch-slider"></span></label></div><input type="range" id="mcRngGate" min="-70" max="-20" step="1" value="${ch.gateThr}" /></div>
+          <div class="clean-mod"><div class="cm-head"><span>Split De-Esser</span><label class="switch small"><input type="checkbox" id="mcDeEss" ${ch.deess ? "checked" : ""} /><span class="switch-slider"></span></label></div><input type="range" id="mcRngDeEss" min="0" max="16" step="1" value="${ch.deessDb}" /></div>
         </div>
       `;
-      $("mcDeHum").addEventListener("change", (e) => { ch.dehum = e.target.checked; renderMixerStrips(); });
-      $("mcDenoise").addEventListener("change", (e) => { ch.denoise = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
+      $("mcDeHum").addEventListener("change", (e) => { ch.dehum = e.target.checked; renderConsoleGrid(); });
+      $("mcDenoise").addEventListener("change", (e) => { ch.denoise = e.target.checked; renderConsoleGrid(); syncDockedDspAndFx(); });
       $("mcRngDn").addEventListener("input", (e) => { ch.denoiseDb = Number(e.target.value); });
-      $("mcGate").addEventListener("change", (e) => { ch.gate = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
+      $("mcGate").addEventListener("change", (e) => { ch.gate = e.target.checked; renderConsoleGrid(); syncDockedDspAndFx(); });
       $("mcRngGate").addEventListener("input", (e) => { ch.gateThr = Number(e.target.value); });
-      $("mcDeEss").addEventListener("change", (e) => { ch.deess = e.target.checked; renderMixerStrips(); });
+      $("mcDeEss").addEventListener("change", (e) => { ch.deess = e.target.checked; renderConsoleGrid(); });
       $("mcRngDeEss").addEventListener("input", (e) => { ch.deessDb = Number(e.target.value); });
-
     } else if (kind === "comp") {
       badge.textContent = "ДИНАМІКА";
       title.textContent = `Компресор & Speech Rider · ${ch.name}`;
       targetTab = "dsp";
       body.innerHTML = `
-        <div class="inline-row">
-          <span class="row-lbl">Компресор (${ch.compMode === "opto" ? "Smooth Opto" : "Fast VCA"})</span>
-          <label class="switch"><input type="checkbox" id="mCompOn" ${ch.compOn ? "checked" : ""} /><span class="switch-slider"></span></label>
-        </div>
+        <div class="inline-row"><span class="row-lbl">Компресор (${ch.compMode === "opto" ? "Smooth Opto" : "Fast VCA"})</span><label class="switch"><input type="checkbox" id="mCompOn" ${ch.compOn ? "checked" : ""} /><span class="switch-slider"></span></label></div>
         <div class="grid-2">
-          <div class="ctrl-item">
-            <div class="ctrl-top"><span>Поріг</span><strong class="mono" id="mCompThrVal">${ch.compThr} дБ</strong></div>
-            <input type="range" id="mCompThr" min="-40" max="0" step="1" value="${ch.compThr}" />
-          </div>
-          <div class="ctrl-item">
-            <div class="ctrl-top"><span>Стиснення</span><strong class="mono" id="mCompRatVal">${ch.compRatio.toFixed(1)} : 1</strong></div>
-            <input type="range" id="mCompRat" min="1.2" max="12" step="0.1" value="${ch.compRatio}" />
-          </div>
+          <div class="ctrl-item"><div class="ctrl-top"><span>Поріг</span><strong class="mono" id="mCompThrVal">${ch.compThr} дБ</strong></div><input type="range" id="mCompThr" min="-40" max="0" step="1" value="${ch.compThr}" /></div>
+          <div class="ctrl-item"><div class="ctrl-top"><span>Стиснення</span><strong class="mono" id="mCompRatVal">${ch.compRatio.toFixed(1)} : 1</strong></div><input type="range" id="mCompRat" min="1.2" max="12" step="0.1" value="${ch.compRatio}" /></div>
         </div>
-        <div class="inline-row">
-          <span class="row-lbl">Speech Rider (авторівень -18 dBFS)</span>
-          <label class="switch small"><input type="checkbox" id="mCompRider" ${ch.riderOn ? "checked" : ""} /><span class="switch-slider"></span></label>
-        </div>
+        <div class="inline-row"><span class="row-lbl">Speech Rider (-18 dBFS)</span><label class="switch small"><input type="checkbox" id="mCompRider" ${ch.riderOn ? "checked" : ""} /><span class="switch-slider"></span></label></div>
       `;
-      $("mCompOn").addEventListener("change", (e) => { ch.compOn = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
+      $("mCompOn").addEventListener("change", (e) => { ch.compOn = e.target.checked; renderConsoleGrid(); syncDockedDspAndFx(); });
       $("mCompThr").addEventListener("input", (e) => { ch.compThr = Number(e.target.value); $("mCompThrVal").textContent = `${ch.compThr} дБ`; });
       $("mCompRat").addEventListener("input", (e) => { ch.compRatio = Number(e.target.value); $("mCompRatVal").textContent = `${ch.compRatio.toFixed(1)} : 1`; });
-      $("mCompRider").addEventListener("change", (e) => { ch.riderOn = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
-
+      $("mCompRider").addEventListener("change", (e) => { ch.riderOn = e.target.checked; syncDockedDspAndFx(); });
     } else if (kind === "automix") {
       badge.textContent = "АВТОМІКС І FX";
-      title.textContent = "Швидке керування Spatial FX та Smart Ducking";
+      title.textContent = "Spatial FX та Smart Ducking";
       targetTab = "automix";
       body.innerHTML = `<div class="fx-grid" id="mFxGrid"></div>`;
       const g = $("mFxGrid");
       state.fx.forEach((f) => {
         const c = document.createElement("div");
         c.className = "fx-box";
-        c.innerHTML = `
-          <div class="cm-head">
-            <span>${f.name}</span>
-            <label class="switch small"><input type="checkbox" ${f.on ? "checked" : ""} /><span class="switch-slider"></span></label>
-          </div>
-          <div class="cm-sub">${f.paramLbl}: ${f.val} ${f.unit} · Tail Ducking ${f.duck ? "ON" : "OFF"}</div>
-        `;
+        c.innerHTML = `<div class="cm-head"><span>${f.name}</span><label class="switch small"><input type="checkbox" ${f.on ? "checked" : ""} /><span class="switch-slider"></span></label></div><div class="cm-sub">${f.paramLbl}: ${f.val} ${f.unit}</div>`;
         c.querySelector("input").addEventListener("change", (e) => { f.on = e.target.checked; syncDockedDspAndFx(); renderAutomixAndFx(); });
         g.appendChild(c);
       });
-
     } else if (kind === "master") {
       badge.textContent = "МАСТЕР R128";
-      title.textContent = "Гучність EBU R128, Фіналізатор та A/V Lip-Sync";
+      title.textContent = "Гучність EBU R128 та A/V Lip-Sync";
       targetTab = "master";
       body.innerHTML = `
         <div class="kpi-row">
@@ -764,10 +868,7 @@
           <div class="kpi-box"><span class="kpi-lbl">Стеля</span><strong class="kpi-val mono ok-txt">${state.ceilingTp.toFixed(1)}</strong><span class="kpi-unit">dBTP</span></div>
           <div class="kpi-box"><span class="kpi-lbl">A/V Delay</span><strong class="kpi-val mono accent-txt" id="mAvVal">${state.avDelayMs}</strong><span class="kpi-unit">мс</span></div>
         </div>
-        <div class="ctrl-item">
-          <div class="ctrl-top"><span>Затримка майстра під відео (ChronoAnchor)</span><strong class="mono">${state.avDelayMs} мс</strong></div>
-          <input type="range" id="mAvRng" min="0" max="500" step="5" value="${state.avDelayMs}" />
-        </div>
+        <div class="ctrl-item"><div class="ctrl-top"><span>Затримка майстра під відео</span><strong class="mono">${state.avDelayMs} мс</strong></div><input type="range" id="mAvRng" min="0" max="500" step="5" value="${state.avDelayMs}" /></div>
       `;
       $("mAvRng").addEventListener("input", (e) => {
         state.avDelayMs = Number(e.target.value);
@@ -775,7 +876,6 @@
         $("rngAvDelay").value = state.avDelayMs;
         $("valAvDelay").textContent = `${state.avDelayMs} мс`;
       });
-
     } else if (kind === "system") {
       badge.textContent = "НАЛАШТУВАННЯ";
       title.textContent = "Запис RF64 Poly-WAV та CrossLink SHM";
@@ -784,12 +884,8 @@
         <div class="info-list">
           <div class="info-row"><span>Мережевий міст</span><strong class="mono">CrossLink_DAW_Direct (256 ch)</strong></div>
           <div class="info-row"><span>Відеоміст OBS / LanVid</span><strong class="mono">BroadcastDAW_ChronoAV_v1</strong></div>
-          <div class="info-row"><span>Формат запису</span><strong class="mono">RF64 Poly-WAV · Pre-Roll 15 с</strong></div>
         </div>
-        <div class="inline-row">
-          <span class="row-lbl">Керування записом</span>
-          <button class="primary-btn" id="mBtnRec">${state.recording ? "Зупинити запис" : "Почати запис RF64"}</button>
-        </div>
+        <div class="inline-row"><span class="row-lbl">Запис RF64</span><button class="primary-btn" id="mBtnRec">${state.recording ? "Зупинити" : "Почати запис"}</button></div>
       `;
       $("mBtnRec").addEventListener("click", () => { toggleRecording(); openPluginModal("system"); });
     }
@@ -893,9 +989,7 @@
       ctx.font = `${10 * dpr}px -apple-system, sans-serif`;
       ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3 * dpr, h - 6 * dpr);
     });
-    [0.25, 0.5, 0.75].forEach((r) => {
-      ctx.beginPath(); ctx.moveTo(0, h * r); ctx.lineTo(w, h * r); ctx.stroke();
-    });
+    [0.25, 0.5, 0.75].forEach((r) => { ctx.beginPath(); ctx.moveTo(0, h * r); ctx.lineTo(w, h * r); ctx.stroke(); });
 
     const t = ts * 0.001;
     ctx.fillStyle = state.theme === "dark" ? "rgba(100, 144, 226, 0.12)" : "rgba(52, 120, 246, 0.10)";
@@ -903,13 +997,10 @@
     ctx.moveTo(0, h);
     for (let px = 0; px <= w; px += 8 * dpr) {
       const norm = px / w;
-      const spec = 0.25 + 0.35 * Math.exp(-Math.pow((norm - 0.38) * 2.5, 2))
-        + 0.14 * Math.sin(norm * 24 + t * 3.1) * Math.cos(norm * 9 - t * 1.9);
+      const spec = 0.25 + 0.35 * Math.exp(-Math.pow((norm - 0.38) * 2.5, 2)) + 0.14 * Math.sin(norm * 24 + t * 3.1) * Math.cos(norm * 9 - t * 1.9);
       ctx.lineTo(px, h * (1 - Math.max(0.05, Math.min(0.85, spec))));
     }
-    ctx.lineTo(w, h);
-    ctx.closePath();
-    ctx.fill();
+    ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
 
     ctx.strokeStyle = ch.eqOn ? blueCol : textMuted;
     ctx.lineWidth = 2.2 * dpr;
@@ -951,62 +1042,37 @@
     for (let i = 0; i < 6; i++) {
       const row = document.createElement("div");
       row.className = "amx-row";
-      row.innerHTML = `
-        <span>${BASE_NAMES[i]}</span>
-        <div class="amx-bar-bg"><div class="amx-bar-fill" style="width:40%"></div></div>
-        <span class="mono muted-txt" style="text-align:right">-3.2 dB</span>
-      `;
+      row.innerHTML = `<span>${BASE_NAMES[i]}</span><div class="amx-bar-bg"><div class="amx-bar-fill" style="width:40%"></div></div><span class="mono muted-txt" style="text-align:right">-3.2 dB</span>`;
       amxBars.push({ fill: row.querySelector(".amx-bar-fill"), txt: row.querySelector(".mono") });
       amxBox.appendChild(row);
     }
-
     const duckBox = $("duckGrid");
     duckBox.innerHTML = "";
     state.ducks.forEach((d) => {
       const card = document.createElement("div");
       card.className = "duck-box";
-      card.innerHTML = `
-        <div class="cm-head">
-          <span>${d.name}</span>
-          <label class="switch small"><input type="checkbox" ${d.on ? "checked" : ""} /><span class="switch-slider"></span></label>
-        </div>
-        <span class="cm-sub">Ключ: ${d.key} · Глибина ${d.depth} дБ</span>
-      `;
+      card.innerHTML = `<div class="cm-head"><span>${d.name}</span><label class="switch small"><input type="checkbox" ${d.on ? "checked" : ""} /><span class="switch-slider"></span></label></div><span class="cm-sub">Ключ: ${d.key} · Глибина ${d.depth} дБ</span>`;
       card.querySelector("input").addEventListener("change", (e) => { d.on = e.target.checked; });
       duckBox.appendChild(card);
     });
-
     const fxBox = $("fxGrid");
     fxBox.innerHTML = "";
     state.fx.forEach((fx) => {
       const card = document.createElement("div");
       card.className = "fx-box";
       card.innerHTML = `
-        <div class="cm-head">
-          <span>${fx.name}</span>
-          <label class="switch small"><input type="checkbox" class="fx-en" ${fx.on ? "checked" : ""} /><span class="switch-slider"></span></label>
-        </div>
-        <div class="ctrl-item">
-          <div class="ctrl-top"><span>${fx.paramLbl}</span><strong class="mono fx-val">${fx.val} ${fx.unit}</strong></div>
-          <input type="range" class="fx-rng" min="${fx.min}" max="${fx.max}" step="${fx.unit === "BPM" ? 1 : 0.05}" value="${fx.val}" />
-        </div>
-        <div class="inline-row">
-          <span class="cm-sub">Tail Auto-Ducking (-8 дБ)</span>
-          <label class="switch small"><input type="checkbox" class="fx-duck" ${fx.duck ? "checked" : ""} /><span class="switch-slider"></span></label>
-        </div>
+        <div class="cm-head"><span>${fx.name}</span><label class="switch small"><input type="checkbox" class="fx-en" ${fx.on ? "checked" : ""} /><span class="switch-slider"></span></label></div>
+        <div class="ctrl-item"><div class="ctrl-top"><span>${fx.paramLbl}</span><strong class="mono fx-val">${fx.val} ${fx.unit}</strong></div><input type="range" class="fx-rng" min="${fx.min}" max="${fx.max}" step="${fx.unit === "BPM" ? 1 : 0.05}" value="${fx.val}" /></div>
+        <div class="inline-row"><span class="cm-sub">Tail Auto-Ducking (-8 дБ)</span><label class="switch small"><input type="checkbox" class="fx-duck" ${fx.duck ? "checked" : ""} /><span class="switch-slider"></span></label></div>
       `;
       card.querySelector(".fx-en").addEventListener("change", (e) => { fx.on = e.target.checked; syncDockedDspAndFx(); });
       card.querySelector(".fx-duck").addEventListener("change", (e) => { fx.duck = e.target.checked; });
       const valEl = card.querySelector(".fx-val");
-      card.querySelector(".fx-rng").addEventListener("input", (e) => {
-        fx.val = Number(e.target.value);
-        valEl.textContent = `${fx.unit === "BPM" ? fx.val : fx.val.toFixed(2)} ${fx.unit}`;
-      });
+      card.querySelector(".fx-rng").addEventListener("input", (e) => { fx.val = Number(e.target.value); valEl.textContent = `${fx.unit === "BPM" ? fx.val : fx.val.toFixed(2)} ${fx.unit}`; });
       fxBox.appendChild(card);
     });
   }
 
-  // ==================== MASTER LOUDNESS GRAPH ====================
   function drawLufsHistory() {
     const canvas = $("lufsHistoryCanvas");
     if (!canvas || state.tab !== "master") return;
@@ -1022,8 +1088,8 @@
     const blue = cssVar("--accent-blue");
     const green = cssVar("--accent-green");
     const grid = cssVar("--chart-grid");
-
     const yOfLufs = (v) => ((0 - v) / 36) * h;
+
     ctx.strokeStyle = grid;
     ctx.lineWidth = 1 * dpr;
     [-6, -14, -23, -30].forEach((lv) => { const y = yOfLufs(lv); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); });
@@ -1041,16 +1107,11 @@
 
     ctx.beginPath();
     pts.forEach((v, i) => { const x = (i / (pts.length - 1)) * w; const y = yOfLufs(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-    ctx.strokeStyle = blue;
-    ctx.lineWidth = 2 * dpr;
-    ctx.stroke();
-
-    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
-    ctx.fillStyle = grad;
-    ctx.fill();
+    ctx.strokeStyle = blue; ctx.lineWidth = 2 * dpr; ctx.stroke();
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
   }
 
-  // ==================== 60 FPS METERS & LIVE dBFS SIGNAL READOUTS ====================
+  // ==================== 60 FPS LIVE METERS & dBFS READOUTS ====================
   function drawVerticalMeter(canvas, lv, pk) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -1079,13 +1140,9 @@
 
   function updatePeakReadoutEl(el, lv, clipped) {
     if (!el) return;
-    if (clipped) {
-      el.textContent = "CLIP";
-      el.className = "ch-peak-val clip";
-      return;
-    }
+    if (clipped) { el.textContent = "CLIP"; el.className = "ch-peak-val clip"; return; }
     const db = linearToDbfs(lv);
-    el.textContent = db <= -59 ? "-∞" : `${db.toFixed(1)}`;
+    el.textContent = db <= -59 ? "-∞" : db.toFixed(1);
     el.className = "ch-peak-val" + (db > -3.5 ? " warn" : "");
   }
 
@@ -1100,12 +1157,14 @@
     let cleanSum = 0;
     for (let i = 0; i < state.channels.length; i++) {
       const ch = state.channels[i];
-      // Linked VCA gain scaling
+      const mgMuted = !!state.muteGroups[ch.mgIdx];
+      const dca = state.dcas[ch.dcaIdx];
       const vca = state.vcas[ch.vcaIdx];
+      const dcaGain = dca ? (dca.mute ? 0 : Math.pow(10, Math.max(-60, dca.fader) / 20)) : 1;
       const vcaGain = vca ? (vca.mute ? 0 : Math.pow(10, Math.max(-60, vca.fader) / 20)) : 1;
       const wave = 0.5 + 0.5 * Math.sin(t * (1.5 + (i % 11) * 0.23) + i * 0.9);
       const speech = Math.pow(0.5 + 0.5 * Math.sin(t * 2.7 + i * 1.7), 3);
-      const gain = ch.mute ? 0 : Math.pow(10, Math.max(-60, ch.fader) / 20) * vcaGain;
+      const gain = (ch.mute || mgMuted) ? 0 : Math.pow(10, Math.max(-60, ch.fader) / 20) * dcaGain * vcaGain;
       const raw = (0.18 + 0.45 * wave + 0.25 * speech) * Math.min(1.4, gain);
       ch.level = raw > ch.level ? raw : ch.level * 0.9;
       ch.peak = Math.max(ch.level, ch.peak * 0.992);
@@ -1116,16 +1175,11 @@
     }
 
     if (state.tab === "mixer") {
-      const scroller = $("mixerStrips");
-      const sRect = scroller.getBoundingClientRect();
-
       if (state.showTypes.channels) {
         for (let i = 0; i < state.channels.length; i++) {
           const ch = state.channels[i];
           const cv = meterCanvases.get(`ch_${ch.uid}`);
           if (!cv) continue;
-          const r = cv.getBoundingClientRect();
-          if (r.right < sRect.left - 40 || r.left > sRect.right + 40) continue;
           drawVerticalMeter(cv, ch.level, ch.peak);
           if (updateTextNow) updatePeakReadoutEl(peakReadouts.get(`ch_${ch.uid}`), ch.peak, ch.clipped);
           const gr = grBars.get(ch.uid);
@@ -1135,18 +1189,19 @@
 
       const allBuses = [
         ...(state.showTypes.stems ? state.stems : []),
+        ...(state.showTypes.dca ? state.dcas : []),
         ...(state.showTypes.vca ? state.vcas : []),
         ...(state.showTypes.aux ? state.auxes : []),
+        ...(state.showTypes.returns ? state.returns : []),
         ...(state.showTypes.mixminus ? state.mixminuses : []),
       ];
       for (let i = 0; i < allBuses.length; i++) {
         const b = allBuses[i];
         const cv = meterCanvases.get(`bus_${b.uid}`);
         if (!cv) continue;
-        const r = cv.getBoundingClientRect();
-        if (r.right < sRect.left - 40 || r.left > sRect.right + 40) continue;
-        const gain = b.mute ? 0 : Math.pow(10, Math.max(-60, b.fader) / 20);
-        const raw = (0.28 + 0.38 * Math.abs(Math.sin(t * 1.5 + b.uid * 0.8))) * Math.min(1.4, gain);
+        const mgFxMuted = b.type === "return" && state.muteGroups[3];
+        const gain = (b.mute || mgFxMuted) ? 0 : Math.pow(10, Math.max(-60, b.fader) / 20);
+        const raw = (0.28 + 0.36 * Math.abs(Math.sin(t * 1.5 + b.uid * 0.8))) * Math.min(1.4, gain);
         b.level = raw > b.level ? raw : b.level * 0.9;
         b.peak = Math.max(b.level, b.peak * 0.992);
         if (b.level >= 0.995) b.clipped = true;
@@ -1218,7 +1273,7 @@
   function toggleRecording() {
     state.recording = !state.recording;
     $("recDotSmall").classList.toggle("recording", state.recording);
-    $("recQuickLabel").textContent = state.recording ? "Йде запис RF64…" : "Запис RF64";
+    $("recQuickLabel").textContent = state.recording ? "Йде запис…" : "Запис";
     $("btnRecMain").textContent = state.recording ? "Зупинити запис" : "Почати запис";
     $("navRecBadge").textContent = state.recording ? "REC" : "RF64";
     toast(state.recording ? "Запис RF64 Poly-WAV + Pre-Roll 15 с розпочато" : "Запис збережено на диск");
@@ -1233,7 +1288,6 @@
   function initEvents() {
     $("mainNav").querySelectorAll(".nav-pill-btn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 
-    // Scale pill (- 100% +)
     $("btnScaleDown").addEventListener("click", () => setUiScale(state.uiScale - 0.05));
     $("btnScaleUp").addEventListener("click", () => setUiScale(state.uiScale + 0.05));
     $("btnScaleReset").addEventListener("click", () => setUiScale(1.0));
@@ -1259,24 +1313,39 @@
     $("btnClearCue").addEventListener("click", () => {
       state.pgmAfl = false; state.cleanAfl = false;
       state.channels.forEach((c) => { c.pfl = false; });
-      [...state.stems, ...state.vcas, ...state.auxes, ...state.mixminuses].forEach((b) => { b.afl = false; });
+      [...state.stems, ...state.dcas, ...state.vcas, ...state.auxes, ...state.returns, ...state.mixminuses].forEach((b) => { b.afl = false; });
       $("btnPgmAfl").classList.remove("cue-on");
       $("btnCleanAfl").classList.remove("cue-on");
-      syncCuePill();
-      renderMixerStrips();
+      syncCuePill(); renderConsoleGrid();
     });
 
-    // Toggle presence of Channels / Stems / VCA / Aux / Mix-Minus on main console
+    // Grid layout switcher (1, 1|1, 1+2, 2x2, Top/Bottom)
+    $("gridLayoutSelect").querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("gridLayoutSelect").querySelectorAll(".seg-btn").forEach((x) => x.classList.remove("active"));
+        btn.classList.add("active");
+        state.gridLayout = btn.dataset.grid;
+        renderConsoleGrid();
+        toast(`Сітка консолі: ${btn.textContent} (перетягуй фейдери за ⠿ між вікнами)`);
+      });
+    });
+
+    // Mute Groups bar
+    $("muteGroupsBar").querySelectorAll(".mg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => toggleMuteGroup(Number(btn.dataset.mg)));
+    });
+
+    // Strip type visibility toggles
     $("consoleStripToggles").querySelectorAll("[data-show-type]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const t = btn.dataset.showType;
         state.showTypes[t] = !state.showTypes[t];
         syncStripFilterChips();
-        renderMixerStrips();
+        renderConsoleGrid();
       });
     });
 
-    // "+ Додати" menu (Channel / Bus Stem / VCA / Aux / Mix-Minus)
+    // "+ Додати" menu
     $("btnAddStripMenu").addEventListener("click", (e) => {
       e.stopPropagation();
       const wasHidden = $("addStripMenu").classList.contains("hidden");
@@ -1290,61 +1359,48 @@
         const kind = btn.dataset.addStrip;
         if (kind === "channel") {
           const ch = makeChannel(state.channels.length, `Канал ${state.channels.length + 1}`);
-          state.channels.push(ch);
-          state.showTypes.channels = true;
-          state.selectedCh = state.channels.length - 1;
-          initDspChannelDropdown();
-          toast(`Додано «${ch.name}»`);
+          state.channels.push(ch); state.showTypes.channels = true; state.selectedCh = state.channels.length - 1;
+          initDspChannelDropdown(); toast(`Додано «${ch.name}»`);
         } else if (kind === "stem") {
-          const b = makeBus("stem", `Bus · Стем ${state.stems.length + 1}`);
-          state.stems.push(b);
-          state.showTypes.stems = true;
-          toast(`Додано бас-шину «${b.name}»`);
+          const b = makeBus("stem", `Bus · Стем ${state.stems.length + 1}`, 1);
+          state.stems.push(b); state.showTypes.stems = true; toast(`Додано «${b.name}»`);
+        } else if (kind === "dca") {
+          const b = makeBus("dca", `DCA ${state.dcas.length + 1}`, 1);
+          state.dcas.push(b); state.showTypes.dca = true; toast(`Додано «${b.name}»`);
         } else if (kind === "vca") {
-          const b = makeBus("vca", `VCA ${state.vcas.length + 1} · Група`);
-          state.vcas.push(b);
-          state.showTypes.vca = true;
-          toast(`Додано групу «${b.name}»`);
+          const b = makeBus("vca", `VCA ${state.vcas.length + 1}`, 1);
+          state.vcas.push(b); state.showTypes.vca = true; toast(`Додано «${b.name}»`);
         } else if (kind === "aux") {
-          const b = makeBus("aux", `Aux / IEM ${state.auxes.length + 1}`);
-          state.auxes.push(b);
-          state.showTypes.aux = true;
-          toast(`Додано посил «${b.name}»`);
+          const b = makeBus("aux", `Aux ${state.auxes.length + 1}`, 2);
+          state.auxes.push(b); state.showTypes.aux = true; toast(`Додано «${b.name}»`);
+        } else if (kind === "return") {
+          const b = makeBus("return", `Ret ${state.returns.length + 1} · FX`, 2);
+          state.returns.push(b); state.showTypes.returns = true; toast(`Додано «${b.name}»`);
         } else if (kind === "mixminus") {
-          const b = makeBus("mixminus", `N-1 Гість ${state.mixminuses.length + 1}`);
-          state.mixminuses.push(b);
-          state.showTypes.mixminus = true;
-          toast(`Додано шину «${b.name}»`);
+          const b = makeBus("mixminus", `N-1 Гість ${state.mixminuses.length + 1}`, 2);
+          state.mixminuses.push(b); state.showTypes.mixminus = true; toast(`Додано «${b.name}»`);
         }
         syncStripFilterChips();
-        renderMixerStrips();
-        const scroller = $("mixerStrips");
-        scroller.scrollTo({ left: scroller.scrollWidth, behavior: "smooth" });
+        renderConsoleGrid();
       });
     });
 
-    // Popover menus (Overflow ... & Layout Customizer)
+    // Popovers
     $("btnOverflowMenu").addEventListener("click", (e) => {
       e.stopPropagation();
-      const wasHidden = $("overflowMenu").classList.contains("hidden");
+      const h = $("overflowMenu").classList.contains("hidden");
       closeAllPopovers();
-      if (wasHidden) $("overflowMenu").classList.remove("hidden");
+      if (h) $("overflowMenu").classList.remove("hidden");
     });
-
     $("btnLayoutCustomizer").addEventListener("click", (e) => {
       e.stopPropagation();
-      const wasHidden = $("layoutCustomizer").classList.contains("hidden");
+      const h = $("layoutCustomizer").classList.contains("hidden");
       closeAllPopovers();
-      if (wasHidden) $("layoutCustomizer").classList.remove("hidden");
+      if (h) $("layoutCustomizer").classList.remove("hidden");
     });
-
     $("pmOpenCustomizer").addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeAllPopovers();
-      setTab("mixer");
-      $("layoutCustomizer").classList.remove("hidden");
+      e.stopPropagation(); closeAllPopovers(); setTab("mixer"); $("layoutCustomizer").classList.remove("hidden");
     });
-
     $("layoutCustomizer").addEventListener("click", (e) => e.stopPropagation());
     document.addEventListener("click", closeAllPopovers);
 
@@ -1352,9 +1408,9 @@
       chk.addEventListener("change", () => { state.panels[chk.dataset.panel] = chk.checked; applyModularLayout(); });
     });
     document.querySelectorAll("[data-strip]").forEach((chk) => {
-      chk.addEventListener("change", () => { state.stripCfg[chk.dataset.strip] = chk.checked; renderMixerStrips(); });
+      chk.addEventListener("change", () => { state.stripCfg[chk.dataset.strip] = chk.checked; renderConsoleGrid(); });
     });
-    bindSeg("stripWidthSelect", (v) => { state.stripCfg.width = v; renderMixerStrips(); });
+    bindSeg("stripWidthSelect", (v) => { state.stripCfg.width = v; renderConsoleGrid(); });
 
     document.querySelectorAll("[data-layout-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1363,39 +1419,30 @@
         const p = btn.dataset.layoutPreset;
         if (p === "minimal") {
           state.panels = { masterDock: true, dockDsp: false, dockR128: false, dockFx: false, dockRec: false };
-          state.stripCfg = { trim: false, routing: false, plugins: true, gr: false, arm: false, width: "compact" };
+          state.stripCfg = { trim: false, routing: false, sends: false, plugins: true, gr: false, arm: false, width: "compact" };
         } else if (p === "studio") {
           state.panels = { masterDock: true, dockDsp: true, dockR128: true, dockFx: false, dockRec: false };
-          state.stripCfg = { trim: false, routing: true, plugins: true, gr: true, arm: true, width: "normal" };
+          state.stripCfg = { trim: false, routing: true, sends: true, plugins: true, gr: true, arm: true, width: "normal" };
         } else {
           state.panels = { masterDock: true, dockDsp: true, dockR128: true, dockFx: true, dockRec: true };
-          state.stripCfg = { trim: true, routing: true, plugins: true, gr: true, arm: true, width: "normal" };
+          state.stripCfg = { trim: true, routing: true, sends: true, plugins: true, gr: true, arm: true, width: "normal" };
         }
-        applyModularLayout();
-        renderMixerStrips();
+        applyModularLayout(); renderConsoleGrid();
       });
     });
 
-    document.querySelectorAll("[data-hide-panel]").forEach((btn) => {
-      btn.addEventListener("click", () => { state.panels[btn.dataset.hidePanel] = false; applyModularLayout(); });
-    });
-    document.querySelectorAll("[data-open-modal]").forEach((btn) => {
-      btn.addEventListener("click", () => { closeAllPopovers(); openPluginModal(btn.dataset.openModal); });
-    });
-    document.querySelectorAll("[data-goto-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => setTab(btn.dataset.gotoTab));
-    });
+    document.querySelectorAll("[data-hide-panel]").forEach((btn) => btn.addEventListener("click", () => { state.panels[btn.dataset.hidePanel] = false; applyModularLayout(); }));
+    document.querySelectorAll("[data-open-modal]").forEach((btn) => btn.addEventListener("click", () => { closeAllPopovers(); openPluginModal(btn.dataset.openModal); }));
+    document.querySelectorAll("[data-goto-tab]").forEach((btn) => btn.addEventListener("click", () => setTab(btn.dataset.gotoTab)));
     $("btnDockOpenMaster").addEventListener("click", () => openPluginModal("master"));
 
-    // Dock quick DSP checkboxes
-    $("dockChkEq").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.eqOn = e.target.checked; renderMixerStrips(); } });
-    $("dockChkDenoise").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.denoise = e.target.checked; renderMixerStrips(); } });
-    $("dockChkGate").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.gate = e.target.checked; renderMixerStrips(); } });
-    $("dockChkComp").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.compOn = e.target.checked; renderMixerStrips(); } });
-    $("dockChkRider").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.riderOn = e.target.checked; renderMixerStrips(); } });
+    $("dockChkEq").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.eqOn = e.target.checked; renderConsoleGrid(); } });
+    $("dockChkDenoise").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.denoise = e.target.checked; renderConsoleGrid(); } });
+    $("dockChkGate").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.gate = e.target.checked; renderConsoleGrid(); } });
+    $("dockChkComp").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.compOn = e.target.checked; renderConsoleGrid(); } });
+    $("dockChkRider").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.riderOn = e.target.checked; } });
     $("dockBtnKillFb").addEventListener("click", () => {
-      const c = getSelectedChannel();
-      if (!c) return;
+      const c = getSelectedChannel(); if (!c) return;
       c.bands[5].freq = 2840; c.bands[5].gain = -12; c.bands[5].q = 10;
       toast(`Kill Feedback: вирізано 2.84 кГц на ${c.name}`);
     });
@@ -1403,24 +1450,12 @@
     $("btnModalClose").addEventListener("click", closePluginModal);
     $("pluginModalBackdrop").addEventListener("click", (e) => { if (e.target === $("pluginModalBackdrop")) closePluginModal(); });
 
-    // Smooth wheel-to-horizontal scroll on mixer strip deck
-    const scroller = $("mixerStrips");
-    scroller.addEventListener("wheel", (e) => {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        e.preventDefault();
-        scroller.scrollLeft += e.deltaY * 1.25;
-      }
-    }, { passive: false });
-
-    // Master dock faders (with double-click -> 0 dB Unity)
+    // Master dock
     $("faderPgm").addEventListener("input", (e) => { state.pgmDb = Number(e.target.value); $("valPgm").textContent = `${state.pgmDb.toFixed(1)} dB`; });
     $("faderPgm").addEventListener("dblclick", () => { state.pgmDb = 0; $("faderPgm").value = "0"; $("valPgm").textContent = "0.0 dB"; });
     $("faderClean").addEventListener("input", (e) => { state.cleanDb = Number(e.target.value); $("valClean").textContent = `${state.cleanDb.toFixed(1)} dB`; });
     $("faderClean").addEventListener("dblclick", () => { state.cleanDb = 0; $("faderClean").value = "0"; $("valClean").textContent = "0.0 dB"; });
-    $("btnPgmMute").addEventListener("click", () => {
-      if (state.onAir) { toast("Заблоковано в ON AIR"); return; }
-      state.pgmMute = !state.pgmMute; $("btnPgmMute").classList.toggle("mute-on", state.pgmMute);
-    });
+    $("btnPgmMute").addEventListener("click", () => { if (state.onAir) { toast("Заблоковано в ON AIR"); return; } state.pgmMute = !state.pgmMute; $("btnPgmMute").classList.toggle("mute-on", state.pgmMute); });
     $("btnCleanMute").addEventListener("click", () => { state.cleanMute = !state.cleanMute; $("btnCleanMute").classList.toggle("mute-on", state.cleanMute); });
     $("btnPgmAfl").addEventListener("click", () => { state.pgmAfl = !state.pgmAfl; $("btnPgmAfl").classList.toggle("cue-on", state.pgmAfl); syncCuePill(); });
     $("btnCleanAfl").addEventListener("click", () => { state.cleanAfl = !state.cleanAfl; $("btnCleanAfl").classList.toggle("cue-on", state.cleanAfl); syncCuePill(); });
@@ -1431,46 +1466,30 @@
     $("btnRecQuick").addEventListener("click", toggleRecording);
     $("btnRecMain").addEventListener("click", toggleRecording);
 
-    // Fullscreen DSP Inspector bindings
-    $("dspChannelSelect").addEventListener("change", (e) => {
-      state.selectedCh = Number(e.target.value);
-      syncDspInspector();
-      drawEqCanvas($("eqCanvas"));
-    });
-
+    // Fullscreen DSP bindings
+    $("dspChannelSelect").addEventListener("change", (e) => { state.selectedCh = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); });
     $("dspPresetSelect").querySelectorAll(".seg-btn").forEach((b) => {
       b.addEventListener("click", () => {
         $("dspPresetSelect").querySelectorAll(".seg-btn").forEach((x) => x.classList.remove("active"));
         b.classList.add("active");
-        const ch = getSelectedChannel();
-        if (!ch) return;
+        const c = getSelectedChannel(); if (!c) return;
         const p = b.dataset.preset;
-        if (p === "unity") { ch.eqOn = false; ch.compOn = false; ch.denoise = false; ch.gate = false; ch.deess = false; ch.riderOn = false; }
-        else { ch.eqOn = true; ch.compOn = true; ch.denoise = p !== "music"; ch.riderOn = p === "host" || p === "guest"; }
-        syncDspInspector(); drawEqCanvas($("eqCanvas")); renderMixerStrips();
+        if (p === "unity") { c.eqOn = false; c.compOn = false; c.denoise = false; c.gate = false; c.deess = false; c.riderOn = false; }
+        else { c.eqOn = true; c.compOn = true; c.denoise = p !== "music"; c.riderOn = p === "host" || p === "guest"; }
+        syncDspInspector(); drawEqCanvas($("eqCanvas")); renderConsoleGrid();
       });
     });
 
-    $("chkEqOn").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.eqOn = e.target.checked; drawEqCanvas($("eqCanvas")); renderMixerStrips(); } });
+    $("chkEqOn").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.eqOn = e.target.checked; drawEqCanvas($("eqCanvas")); renderConsoleGrid(); } });
     $("rngEqFreq").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.bands[state.selectedBand].freq = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); } });
     $("rngEqGain").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.bands[state.selectedBand].gain = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); } });
     $("rngEqQ").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.bands[state.selectedBand].q = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); } });
     $("chkEqDyn").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) c.bands[state.selectedBand].dyn = e.target.checked; });
     $("rngEqDynRange").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) c.bands[state.selectedBand].dynRange = Number(e.target.value); });
-    $("btnKillFeedback").addEventListener("click", () => {
-      const c = getSelectedChannel();
-      if (!c) return;
-      c.bands[5].freq = 2840; c.bands[5].gain = -12.0; c.bands[5].q = 10.0; state.selectedBand = 5;
-      syncDspInspector(); drawEqCanvas($("eqCanvas")); toast("Вирізано резонанс 2.84 кГц");
-    });
+    $("btnKillFeedback").addEventListener("click", () => { const c = getSelectedChannel(); if (!c) return; c.bands[5].freq = 2840; c.bands[5].gain = -12; c.bands[5].q = 10; state.selectedBand = 5; syncDspInspector(); drawEqCanvas($("eqCanvas")); toast("Вирізано 2.84 кГц"); });
     $("btnAutoGain").addEventListener("click", () => { const c = getSelectedChannel(); if (c) { c.trim = 6.5; syncDspInspector(); toast("Auto-Gain: Trim +6.5 дБ"); } });
     $("btnCopyDsp").addEventListener("click", () => { const c = getSelectedChannel(); if (c) { state.dspClipboard = JSON.parse(JSON.stringify(c)); toast("DSP скопійовано"); } });
-    $("btnPasteDsp").addEventListener("click", () => {
-      const c = getSelectedChannel();
-      if (!c || !state.dspClipboard) return;
-      Object.assign(c, JSON.parse(JSON.stringify(state.dspClipboard)), { uid: c.uid, name: c.name });
-      syncDspInspector(); drawEqCanvas($("eqCanvas")); renderMixerStrips(); toast("DSP вставлено");
-    });
+    $("btnPasteDsp").addEventListener("click", () => { const c = getSelectedChannel(); if (!c || !state.dspClipboard) return; Object.assign(c, JSON.parse(JSON.stringify(state.dspClipboard)), { uid: c.uid, name: c.name, pane: c.pane }); syncDspInspector(); drawEqCanvas($("eqCanvas")); renderConsoleGrid(); toast("DSP вставлено"); });
 
     $("rngTrim").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.trim = Number(e.target.value); syncDspInspector(); } });
     $("rngAlign").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.align = Number(e.target.value); syncDspInspector(); } });
@@ -1479,16 +1498,15 @@
     $("rngCompRatio").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.compRatio = Number(e.target.value); syncDspInspector(); } });
 
     bindSeg("eqSatSelect", (v) => { const c = getSelectedChannel(); if (c) c.sat = v; });
-    bindSeg("failoverSelect", (v) => { const c = getSelectedChannel(); if (c) { c.failover = v; renderMixerStrips(); } });
-    bindSeg("compModeSelect", (v) => { const c = getSelectedChannel(); if (c) { c.compMode = v; renderMixerStrips(); } });
+    bindSeg("failoverSelect", (v) => { const c = getSelectedChannel(); if (c) { c.failover = v; renderConsoleGrid(); } });
+    bindSeg("compModeSelect", (v) => { const c = getSelectedChannel(); if (c) { c.compMode = v; renderConsoleGrid(); } });
     bindSeg("amxGroupSelect", (v) => { state.amxGroup = Number(v); });
 
     bindSeg("masterBusSelect", (v) => { state.masterBus = v; });
     bindSeg("lufsPresetSelect", (v) => {
       const map = { stream: [-14.0, -1.0], ebu: [-23.0, -1.0], atsc: [-24.0, -2.0], podcast: [-16.0, -1.0] };
       [state.targetLufs, state.ceilingTp] = map[v];
-      $("rngLimCeil").value = state.ceilingTp;
-      $("valLimCeil").textContent = `${state.ceilingTp.toFixed(1)} dBTP`;
+      $("rngLimCeil").value = state.ceilingTp; $("valLimCeil").textContent = `${state.ceilingTp.toFixed(1)} dBTP`;
       $("lufsTargetBadge").textContent = `Ціль: ${state.targetLufs.toFixed(1)} LUFS / ${state.ceilingTp.toFixed(1)} dBTP`;
       drawLufsHistory();
     });
@@ -1497,7 +1515,7 @@
     $("rngLimDrive").addEventListener("input", (e) => { state.limDrive = Number(e.target.value); $("valLimDrive").textContent = `+${state.limDrive.toFixed(1)} дБ`; });
     $("rngAvDelay").addEventListener("input", (e) => { state.avDelayMs = Number(e.target.value); $("valAvDelay").textContent = `${state.avDelayMs} мс`; });
     bindSeg("recFormatSelect", () => {});
-    bindSeg("sysRateSelect", (v) => { $("mixerSummaryChip").textContent = `${Number(v) / 1000} кГц · 24-bit · DSP 11.4% · 0 XRUN`; });
+    bindSeg("sysRateSelect", () => {});
     bindSeg("sysClockSelect", () => {});
 
     window.addEventListener("keydown", (e) => {
@@ -1529,7 +1547,7 @@
     if (!Number.isNaN(savedScale)) setUiScale(savedScale, true);
   } catch (_) {}
   initDspChannelDropdown();
-  renderMixerStrips();
+  renderConsoleGrid();
   renderAutomixAndFx();
   applyModularLayout();
   syncDspInspector();
