@@ -114,25 +114,33 @@
       <main class="workspace">
 
         <!-- ====================================================================== -->
-        <!-- 1. МІКШЕР (НЕПЕРЕРВНА ПРОКРУТКА ФЕЙДЕРІВ + МОДУЛЬНІ ПАНЕЛІ НА ЕКРАНІ)  -->
+        <!-- 1. МІКШЕР (НЕПЕРЕРВНА ПРОКРУТКА + ПЛАГІНИ + ДИНАМІЧНІ ШИНИ/VCA/AUX)    -->
         <!-- ====================================================================== -->
         <section class="tab-view" id="view-mixer">
           <div class="subbar">
             <div class="subbar-left">
-              <div class="seg-track" id="mixerLayerSelect">
-                <button class="seg-btn active" data-layer="channels">Усі канали (64)</button>
-                <button class="seg-btn" data-layer="stems">8 Стемів</button>
-                <button class="seg-btn" data-layer="aux">Aux / IEM</button>
-                <button class="seg-btn" data-layer="mixminus">Mix-Minus</button>
-                <button class="seg-btn" data-layer="dca">DCA</button>
+              <!-- Керування присутністю типів смуг прямо на головній сторінці мікшера -->
+              <div class="strip-filter-bar" id="consoleStripToggles" title="Додати або прибрати типи смуг на головному екрані мікшера">
+                <button class="filter-chip active" data-show-type="channels" id="chipShowCh">Канали <span class="chip-cnt mono" id="cntCh">24</span></button>
+                <button class="filter-chip active bus-stem" data-show-type="stems" id="chipShowStems">Стеми (Bus) <span class="chip-cnt mono" id="cntStems">4</span></button>
+                <button class="filter-chip active bus-vca" data-show-type="vca" id="chipShowVca">VCA <span class="chip-cnt mono" id="cntVca">2</span></button>
+                <button class="filter-chip bus-aux" data-show-type="aux" id="chipShowAux">Aux / IEM <span class="chip-cnt mono" id="cntAux">4</span></button>
+                <button class="filter-chip bus-mm" data-show-type="mixminus" id="chipShowMm">Mix-Minus <span class="chip-cnt mono" id="cntMm">2</span></button>
               </div>
 
-              <!-- Швидкі якорі плавної прокрутки (не перемикають сторінку, а прокручують стрічку!) -->
-              <div class="jump-pills" id="scrollJumps" title="Швидкий перехід по стрічці фейдерів">
-                <button class="jump-btn active" data-jump="0">1–16</button>
-                <button class="jump-btn" data-jump="16">17–32</button>
-                <button class="jump-btn" data-jump="32">33–48</button>
-                <button class="jump-btn" data-jump="48">49–64</button>
+              <!-- Швидке додавання нового каналу / шини / VCA / Aux -->
+              <div class="menu-anchor">
+                <button class="primary-btn small-h" id="btnAddStripMenu" title="Додати новий канал, шину, VCA або Aux на головний екран">
+                  + Додати
+                </button>
+                <div class="popover-menu hidden" id="addStripMenu" style="left:0; right:auto; min-width:220px;">
+                  <div class="pm-section-lbl">Додати на головну сторінку</div>
+                  <button class="pm-item" data-add-strip="channel">+ Новий аудіоканал</button>
+                  <button class="pm-item" data-add-strip="stem">+ Нова бас-шина (Stem)</button>
+                  <button class="pm-item" data-add-strip="vca">+ Нова VCA / DCA група</button>
+                  <button class="pm-item" data-add-strip="aux">+ Новий Aux / IEM посил</button>
+                  <button class="pm-item" data-add-strip="mixminus">+ Нова шина Mix-Minus (N-1)</button>
+                </div>
               </div>
             </div>
 
@@ -166,7 +174,7 @@
                   <div class="pm-section-lbl">Елементи на лінійці каналу</div>
                   <label class="pm-check"><input type="checkbox" data-strip="trim" /><span>Регулятор входу (Trim)</span></label>
                   <label class="pm-check"><input type="checkbox" data-strip="routing" checked /><span>Шини PGM / CLN</span></label>
-                  <label class="pm-check"><input type="checkbox" data-strip="plugins" checked /><span>Кнопки плагінів (EQ / CMP)</span></label>
+                  <label class="pm-check"><input type="checkbox" data-strip="plugins" checked /><span>Слоти плагінів (EQ / Clean / Comp)</span></label>
                   <label class="pm-check"><input type="checkbox" data-strip="gr" checked /><span>Смуга компресії (GR)</span></label>
                   <label class="pm-check"><input type="checkbox" data-strip="arm" checked /><span>Кнопка запису (R)</span></label>
                   <div class="pm-sep"></div>

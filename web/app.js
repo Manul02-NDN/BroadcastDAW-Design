@@ -1,24 +1,18 @@
 /*
  * BroadcastDAW v4.3 — Interactive LanVid-Style Studio UI
- * Features:
- *  1. LanVid UI Scale Pill (- 100% +) with Retina-crisp scaling
- *  2. Continuous horizontal 64-channel scrollable fader console (with wheel-to-horizontal scroll & viewport culling)
- *  3. Modular single-screen panel & channel-strip element customizer (with presets)
- *  4. Floating plugin & settings windows (EQ, Comp, Automix/FX, Master R128, System) with 1-click "Expand to Fullscreen"
+ * - LanVid UI Scale Pill (- 100% +)
+ * - Continuous horizontal scrollable console with Channels + Bus Stems + VCA + Aux + Mix-Minus on one screen
+ * - Per-track Plugin Insert Rack (1-click Bypass/Enable + 1-click Floating Plugin Window -> Expand Fullscreen)
+ * - Custom Studio Faders (double-click -> 0 dB Unity) + Calibrated dB Scale + Live Peak dBFS readout
+ * - Add / Remove Channels, Bus Stems, VCA Groups, Aux/IEM & Mix-Minus dynamically
  */
 (() => {
   const BASE_NAMES = [
     "Ведучий 1", "Ведучий 2", "Гість 1", "Гість 2", "Гість 3", "Гість 4",
     "Вокал Lead", "Бек-вокал 1", "Бек-вокал 2", "Клавіші L", "Клавіші R", "Синтезатор",
     "Гітара Ел.", "Гітара Ак.", "Бас-гітара", "Бочка (Kick)", "Малий (Snare)", "Хай-хет",
-    "Том 1", "Том 2", "Оверхед L", "Оверхед R", "Зал L", "Зал R",
-    "Плейбек L", "Плейбек R", "Відео VTR L", "Відео VTR R", "Джингли L", "Джингли R",
-    "Студія Б L", "Студія Б R"
+    "Том 1", "Том 2", "Оверхед L", "Оверхед R", "Зал L", "Зал R"
   ];
-  const STEM_NAMES = ["Drums", "Band", "Vocals", "Hosts", "Ambience", "SFX", "Playback", "Spare"];
-  const AUX_NAMES = ["IEM Ведучий 1", "IEM Ведучий 2", "IEM Вокал", "IEM Клавіші", "IEM Барабани", "Монітор Сцена", "FX Send 1", "FX Send 2"];
-  const MM_NAMES = ["N-1 Гість 1", "N-1 Гість 2", "N-1 Студія Б", "N-1 Виїзд 1", "N-1 Виїзд 2", "N-1 Коментатор", "N-1 Переклад", "N-1 Резерв"];
-  const DCA_NAMES = ["DCA 1 Голоси", "DCA 2 Гості", "DCA 3 Гурт", "DCA 4 Ударні", "DCA 5 Вокал", "DCA 6 Плейбек", "DCA 7 Зал", "DCA 8 Ефекти"];
 
   const defaultBands = () => [
     { freq: 85, gain: -2.0, q: 0.7, dyn: false, dynRange: -4 },
@@ -31,16 +25,69 @@
     { freq: 16000, gain: 0.0, q: 0.7, dyn: false, dynRange: -3 },
   ];
 
-  const CHANNEL_COUNT = 64;
+  let nextChannelUid = 1;
+  function makeChannel(i, customName) {
+    const uid = nextChannelUid++;
+    return {
+      uid,
+      name: customName || (i < BASE_NAMES.length ? BASE_NAMES[i] : `Канал ${uid}`),
+      fader: i < 6 ? 0.0 : i < 16 ? -3.0 : -6.0,
+      mute: false,
+      pfl: false,
+      arm: i < 16,
+      pgm: true,
+      clean: i >= 6,
+      vcaIdx: i < 6 ? 0 : 1,
+      level: 0,
+      peak: 0,
+      peakHoldDb: -60,
+      clipped: false,
+      grPct: 0,
+      eqOn: true,
+      sat: "clean",
+      trim: 0,
+      align: 0,
+      polarity: false,
+      failover: i < 2 ? "auto" : "off",
+      dehum: false,
+      denoise: i < 6,
+      denoiseDb: 9,
+      gate: i < 10,
+      gateThr: -46,
+      deess: i < 8,
+      deessDb: 8,
+      compOn: true,
+      compMode: i < 10 ? "opto" : "vca",
+      compThr: -18,
+      compRatio: 3.5,
+      riderOn: i < 6,
+      bands: defaultBands(),
+    };
+  }
+
+  let nextBusUid = 1;
+  function makeBus(type, name, fader = 0.0) {
+    return {
+      uid: nextBusUid++,
+      type, // "stem" | "vca" | "aux" | "mixminus"
+      name,
+      fader,
+      mute: false,
+      afl: false,
+      glueOn: type === "stem",
+      level: 0,
+      peak: 0,
+      clipped: false,
+    };
+  }
 
   const state = {
     theme: "dark",
     uiScale: 1.0,
     tab: "mixer",
-    mixerLayer: "channels",
     selectedCh: 0,
     selectedBand: 4,
-    activeModal: null, // null | "dsp" | "comp" | "automix" | "master" | "system"
+    activeModal: null, // null | "dsp" | "clean" | "comp" | "automix" | "master" | "system"
     onAir: false,
     onAirSec: 0,
     vsc: false,
@@ -61,7 +108,14 @@
     avDelayMs: 40,
     amxGroup: 0,
     dspClipboard: null,
-    // Modular workspace customization
+    // Which strip categories are currently visible on the main mixer page
+    showTypes: {
+      channels: true,
+      stems: true,
+      vca: true,
+      aux: false,
+      mixminus: false,
+    },
     panels: {
       masterDock: true,
       dockDsp: false,
@@ -75,42 +129,29 @@
       plugins: true,
       gr: true,
       arm: true,
-      width: "normal", // compact | normal | wide
+      width: "normal",
     },
-    channels: Array.from({ length: CHANNEL_COUNT }, (_, i) => ({
-      id: i,
-      name: i < BASE_NAMES.length ? BASE_NAMES[i] : `Стейджбокс ${i + 1}`,
-      fader: i < 6 ? 0.0 : i < 24 ? -3.0 : -6.0,
-      mute: false,
-      pfl: false,
-      arm: i < 32,
-      pgm: true,
-      clean: i >= 6,
-      level: 0,
-      peak: 0,
-      grPct: 0,
-      eqOn: true,
-      sat: "clean",
-      trim: 0,
-      align: 0,
-      polarity: false,
-      failover: i < 2 ? "auto" : "off",
-      dehum: false,
-      denoise: i < 6,
-      denoiseDb: 9,
-      gate: i < 12,
-      gateThr: -46,
-      deess: i < 10,
-      deessDb: 8,
-      compOn: true,
-      compMode: i < 10 ? "opto" : "vca",
-      compThr: -18,
-      compRatio: 3.5,
-      riderOn: i < 6,
-      bands: defaultBands(),
-    })),
-    busFaders: new Float32Array(32),
-    busMutes: new Uint8Array(32),
+    channels: Array.from({ length: 24 }, (_, i) => makeChannel(i)),
+    stems: [
+      makeBus("stem", "Bus · Голоси"),
+      makeBus("stem", "Bus · Гурт"),
+      makeBus("stem", "Bus · Ударні"),
+      makeBus("stem", "Bus · Зал / FX"),
+    ],
+    vcas: [
+      makeBus("vca", "VCA 1 · Ведучі"),
+      makeBus("vca", "VCA 2 · Музика"),
+    ],
+    auxes: [
+      makeBus("aux", "IEM Ведучий 1"),
+      makeBus("aux", "IEM Ведучий 2"),
+      makeBus("aux", "IEM Вокал"),
+      makeBus("aux", "FX Send Plate"),
+    ],
+    mixminuses: [
+      makeBus("mixminus", "N-1 Гість 1"),
+      makeBus("mixminus", "N-1 Студія Б"),
+    ],
     lufsHistory: Array.from({ length: 120 }, (_, i) => -14.8 + Math.sin(i * 0.14) * 1.1 + (Math.random() - 0.5) * 0.6),
     ducks: [
       { name: "DUCK 1 · Музика", key: "Ведучі 1–2", on: true, depth: -10 },
@@ -141,7 +182,23 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
-  // ==================== 1. LANVID UI SCALE (- 100% +) ====================
+  function linearToDbfs(lv) {
+    if (lv <= 0.0008) return -60.0;
+    return Math.min(0.0, 20 * Math.log10(lv));
+  }
+
+  function formatFaderDb(db) {
+    if (db <= -59.5) return "-∞";
+    return (db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1));
+  }
+
+  function getSelectedChannel() {
+    if (state.channels.length === 0) return null;
+    if (state.selectedCh >= state.channels.length) state.selectedCh = state.channels.length - 1;
+    return state.channels[state.selectedCh];
+  }
+
+  // ==================== LANVID UI SCALE (- 100% +) ====================
   function setUiScale(nextScale, silent = false) {
     const clamped = Math.round(Math.min(1.4, Math.max(0.75, nextScale)) * 20) / 20;
     state.uiScale = clamped;
@@ -163,6 +220,7 @@
       v.classList.toggle("hidden", v.id !== `view-${tab}`);
     });
     if (tab === "dsp") {
+      initDspChannelDropdown();
       syncDspInspector();
       drawEqCanvas($("eqCanvas"));
     } else if (tab === "master") {
@@ -181,16 +239,11 @@
     drawLufsHistory();
   }
 
-  // ==================== 2. CONTINUOUS SCROLLABLE MIXER + 3. MODULAR PANELS ====================
-  const meterCanvases = new Map();
-  const grBars = new Map();
-
+  // ==================== MODULAR LAYOUT & STRIP COUNTS ====================
   function applyModularLayout() {
-    // Master Dock toggle
     $("panelMasterDock").classList.toggle("hidden", !state.panels.masterDock);
     $("mixerStage").classList.toggle("no-master", !state.panels.masterDock);
 
-    // Bottom Dock cards
     const anyBottom = state.panels.dockDsp || state.panels.dockR128 || state.panels.dockFx || state.panels.dockRec;
     $("modularDock").classList.toggle("hidden", !anyBottom);
     $("panelDockDsp").classList.toggle("hidden", !state.panels.dockDsp);
@@ -198,26 +251,38 @@
     $("panelDockFx").classList.toggle("hidden", !state.panels.dockFx);
     $("panelDockRec").classList.toggle("hidden", !state.panels.dockRec);
 
-    // Sync customizer checkboxes
-    document.querySelectorAll('[data-panel]').forEach((chk) => {
-      chk.checked = !!state.panels[chk.dataset.panel];
-    });
-    document.querySelectorAll('[data-strip]').forEach((chk) => {
-      chk.checked = !!state.stripCfg[chk.dataset.strip];
-    });
+    document.querySelectorAll("[data-panel]").forEach((chk) => { chk.checked = !!state.panels[chk.dataset.panel]; });
+    document.querySelectorAll("[data-strip]").forEach((chk) => { chk.checked = !!state.stripCfg[chk.dataset.strip]; });
     setSeg("stripWidthSelect", state.stripCfg.width);
 
+    syncStripFilterChips();
     syncDockedDspAndFx();
   }
 
+  function syncStripFilterChips() {
+    $("cntCh").textContent = String(state.channels.length);
+    $("cntStems").textContent = String(state.stems.length);
+    $("cntVca").textContent = String(state.vcas.length);
+    $("cntAux").textContent = String(state.auxes.length);
+    $("cntMm").textContent = String(state.mixminuses.length);
+
+    $("chipShowCh").classList.toggle("active", state.showTypes.channels);
+    $("chipShowStems").classList.toggle("active", state.showTypes.stems);
+    $("chipShowVca").classList.toggle("active", state.showTypes.vca);
+    $("chipShowAux").classList.toggle("active", state.showTypes.aux);
+    $("chipShowMm").classList.toggle("active", state.showTypes.mixminus);
+  }
+
   function syncDockedDspAndFx() {
-    const ch = state.channels[state.selectedCh];
-    $("dockDspTitle").textContent = `DSP · ${String(ch.id + 1).padStart(2, "0")} ${ch.name}`;
-    $("dockChkEq").checked = ch.eqOn;
-    $("dockChkDenoise").checked = ch.denoise;
-    $("dockChkGate").checked = ch.gate;
-    $("dockChkComp").checked = ch.compOn;
-    $("dockChkRider").checked = ch.riderOn;
+    const ch = getSelectedChannel();
+    if (ch) {
+      $("dockDspTitle").textContent = `DSP · ${String(state.selectedCh + 1).padStart(2, "0")} ${ch.name}`;
+      $("dockChkEq").checked = ch.eqOn;
+      $("dockChkDenoise").checked = ch.denoise;
+      $("dockChkGate").checked = ch.gate;
+      $("dockChkComp").checked = ch.compOn;
+      $("dockChkRider").checked = ch.riderOn;
+    }
 
     const fxWrap = $("dockFxPills");
     fxWrap.innerHTML = "";
@@ -234,173 +299,321 @@
     });
   }
 
+  // ==================== CONSOLIDATED CONSOLE RENDERER (CHANNELS + BUSES + VCA + AUX + N-1) ====================
+  const meterCanvases = new Map();
+  const peakReadouts = new Map();
+  const grBars = new Map();
+
+  const SCALE_HTML = `
+    <div class="fader-scale" aria-hidden="true">
+      <span>+12</span>
+      <span class="tick-zero">0</span>
+      <span>-10</span>
+      <span>-20</span>
+      <span>-40</span>
+      <span>-∞</span>
+    </div>
+  `;
+
+  function buildChannelStrip(ch, idx) {
+    const strip = document.createElement("div");
+    strip.className = `ch-strip width-${state.stripCfg.width}` + (state.selectedCh === idx ? " selected" : "");
+
+    const cleanActive = ch.denoise || ch.gate || ch.deess || ch.dehum;
+    const compLabel = ch.compMode === "opto" ? "Opto" : "VCA";
+
+    const trimHtml = state.stripCfg.trim
+      ? `<div class="ch-trim-row"><span>Tr</span><input type="range" class="ch-trim-in" min="-24" max="36" step="1" value="${ch.trim}" /></div>`
+      : "";
+    const routingHtml = state.stripCfg.routing
+      ? `<div class="ch-badges">
+           <button class="mini-pill ${ch.pgm ? "on-blue" : ""}" data-act="pgm">PGM</button>
+           <button class="mini-pill ${ch.clean ? "on-green" : ""}" data-act="clean">CLN</button>
+         </div>`
+      : "";
+
+    // Real per-track Plugin Insert Rack (1-click power dot + 1-click plugin popup)
+    const pluginsHtml = state.stripCfg.plugins
+      ? `<div class="plugin-rack" title="Кружечок — вкл/викл плагін · Назва — відкрити налаштування">
+           <div class="plugin-slot ${ch.eqOn ? "active" : ""}">
+             <button class="plugin-pwr" data-pwr="eq" title="Вкл / Викл 8-Band EQ"></button>
+             <button class="plugin-open" data-open="dsp">8-Band EQ</button>
+           </div>
+           <div class="plugin-slot ${cleanActive ? "active" : ""}">
+             <button class="plugin-pwr" data-pwr="clean" title="Вкл / Викл Чистку мови"></button>
+             <button class="plugin-open" data-open="clean">Clean / Gate</button>
+           </div>
+           <div class="plugin-slot ${ch.compOn ? "active" : ""}">
+             <button class="plugin-pwr" data-pwr="comp" title="Вкл / Викл Компресор"></button>
+             <button class="plugin-open" data-open="comp">${compLabel} Comp</button>
+           </div>
+           <div class="plugin-slot ${ch.riderOn ? "active" : ""}">
+             <button class="plugin-pwr" data-pwr="rider" title="Вкл / Викл Speech Rider"></button>
+             <button class="plugin-open" data-open="comp">Speech Rider</button>
+           </div>
+         </div>`
+      : "";
+
+    const grHtml = state.stripCfg.gr
+      ? `<div class="ch-gr-bar" title="Gain Reduction (компресія)"><div class="ch-gr-fill"></div></div>`
+      : "";
+    const actionsCols = state.stripCfg.arm ? "repeat(3, 1fr)" : "1fr 1fr";
+    const armBtnHtml = state.stripCfg.arm
+      ? `<button class="tiny-btn ${ch.arm ? "arm-on" : ""}" data-act="arm">R</button>`
+      : "";
+
+    strip.innerHTML = `
+      <div class="ch-top">
+        <div class="ch-head-row">
+          <span class="mono">${String(idx + 1).padStart(2, "0")}${ch.failover === "auto" ? " · A/B" : ""}</span>
+          <button class="strip-del-btn" data-act="del" title="Прибрати канал">×</button>
+        </div>
+        <div class="ch-name" title="Подвійний клік — відкрити DSP каналу">${ch.name}</div>
+        ${trimHtml}
+        ${routingHtml}
+        ${pluginsHtml}
+        ${grHtml}
+      </div>
+      <div class="ch-fader-area">
+        ${SCALE_HTML}
+        <div class="fader-col">
+          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${ch.fader}" title="Подвійний клік — скинути на 0.0 dB" />
+        </div>
+        <canvas class="ch-meter" width="10" height="145"></canvas>
+      </div>
+      <div class="ch-readouts mono">
+        <span class="ch-db-val">${formatFaderDb(ch.fader)}</span>
+        <span class="ch-peak-val" title="Піковий рівень сигналу (dBFS) — клік скидає CLIP">-18.0</span>
+      </div>
+      <div class="ch-actions" style="grid-template-columns:${actionsCols}">
+        <button class="tiny-btn ${ch.mute ? "mute-on" : ""}" data-act="mute">M</button>
+        <button class="tiny-btn ${ch.pfl ? "cue-on" : ""}" data-act="pfl">PFL</button>
+        ${armBtnHtml}
+      </div>
+    `;
+
+    strip.addEventListener("mousedown", () => {
+      if (state.selectedCh !== idx) {
+        state.selectedCh = idx;
+        $("mixerStrips").querySelectorAll(".ch-strip.selected").forEach((s) => s.classList.remove("selected"));
+        strip.classList.add("selected");
+        syncDockedDspAndFx();
+      }
+    });
+
+    strip.querySelector(".ch-name").addEventListener("dblclick", () => {
+      state.selectedCh = idx;
+      openPluginModal("dsp");
+    });
+
+    // Delete channel (respects ON AIR safety lock)
+    strip.querySelector('[data-act="del"]').addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.onAir) { toast("Заблоковано в ON AIR: видалення каналів заборонено в ефірі"); return; }
+      if (state.channels.length <= 1) { toast("Має залишитись хоча б один канал"); return; }
+      const removed = state.channels.splice(idx, 1)[0];
+      if (state.selectedCh >= state.channels.length) state.selectedCh = state.channels.length - 1;
+      syncStripFilterChips();
+      initDspChannelDropdown();
+      renderMixerStrips();
+      toast(`Канал «${removed.name}» прибрано`);
+    });
+
+    // Plugin insert bypass & open handlers
+    strip.querySelectorAll("[data-pwr]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const which = btn.dataset.pwr;
+        if (which === "eq") ch.eqOn = !ch.eqOn;
+        else if (which === "comp") ch.compOn = !ch.compOn;
+        else if (which === "rider") ch.riderOn = !ch.riderOn;
+        else if (which === "clean") {
+          const next = !(ch.denoise || ch.gate || ch.deess || ch.dehum);
+          ch.denoise = next; ch.gate = next; ch.deess = next;
+        }
+        renderMixerStrips();
+        syncDockedDspAndFx();
+      });
+    });
+
+    strip.querySelectorAll("[data-open]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.selectedCh = idx;
+        openPluginModal(btn.dataset.open);
+      });
+    });
+
+    const trimEl = strip.querySelector(".ch-trim-in");
+    if (trimEl) trimEl.addEventListener("input", (e) => { ch.trim = Number(e.target.value); });
+
+    const bindBtn = (sel, fn) => { const b = strip.querySelector(sel); if (b) b.addEventListener("click", fn); };
+    bindBtn('[data-act="pgm"]', () => { ch.pgm = !ch.pgm; renderMixerStrips(); });
+    bindBtn('[data-act="clean"]', () => { ch.clean = !ch.clean; renderMixerStrips(); });
+    bindBtn('[data-act="mute"]', () => { ch.mute = !ch.mute; renderMixerStrips(); });
+    bindBtn('[data-act="pfl"]', () => { ch.pfl = !ch.pfl; syncCuePill(); renderMixerStrips(); });
+    bindBtn('[data-act="arm"]', () => { ch.arm = !ch.arm; renderMixerStrips(); });
+
+    const fader = strip.querySelector(".v-fader");
+    const dbEl = strip.querySelector(".ch-db-val");
+    fader.addEventListener("input", (e) => {
+      ch.fader = Number(e.target.value);
+      dbEl.textContent = formatFaderDb(ch.fader);
+    });
+    fader.addEventListener("dblclick", () => {
+      ch.fader = 0.0;
+      fader.value = "0";
+      dbEl.textContent = "0.0";
+      toast(`${ch.name}: фейдер 0.0 dB (Unity)`);
+    });
+
+    const pkEl = strip.querySelector(".ch-peak-val");
+    pkEl.addEventListener("click", () => { ch.clipped = false; ch.peak = 0; });
+
+    meterCanvases.set(`ch_${ch.uid}`, strip.querySelector(".ch-meter"));
+    peakReadouts.set(`ch_${ch.uid}`, pkEl);
+    const grFill = strip.querySelector(".ch-gr-fill");
+    if (grFill) grBars.set(ch.uid, grFill);
+    return strip;
+  }
+
+  function buildBusStrip(bus, arr, idx) {
+    const strip = document.createElement("div");
+    strip.className = `ch-strip type-${bus.type} width-${state.stripCfg.width}`;
+    const typeLabel =
+      bus.type === "stem" ? "BUS" :
+      bus.type === "vca" ? "VCA" :
+      bus.type === "aux" ? "AUX" : "N-1";
+
+    const busPluginHtml = bus.type === "stem"
+      ? `<div class="plugin-rack">
+           <div class="plugin-slot ${bus.glueOn ? "active" : ""}">
+             <button class="plugin-pwr" data-bus-glue="1" title="Вкл / Викл Bus Glue Компресор"></button>
+             <button class="plugin-open" data-bus-open="1">Bus Glue</button>
+           </div>
+         </div>`
+      : bus.type === "vca"
+      ? `<div class="cm-sub" style="text-align:center; padding:4px 0;">Керує групою</div>`
+      : "";
+
+    strip.innerHTML = `
+      <div class="ch-top">
+        <div class="ch-head-row">
+          <span class="mono">${typeLabel} ${idx + 1}</span>
+          <button class="strip-del-btn" data-act="bdel" title="Прибрати шину з головної сторінки">×</button>
+        </div>
+        <div class="ch-name">${bus.name}</div>
+        ${busPluginHtml}
+      </div>
+      <div class="ch-fader-area">
+        ${SCALE_HTML}
+        <div class="fader-col">
+          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${bus.fader}" title="Подвійний клік — скинути на 0.0 dB" />
+        </div>
+        <canvas class="ch-meter" width="10" height="145"></canvas>
+      </div>
+      <div class="ch-readouts mono">
+        <span class="ch-db-val">${formatFaderDb(bus.fader)}</span>
+        <span class="ch-peak-val">-16.0</span>
+      </div>
+      <div class="ch-actions" style="grid-template-columns:1fr 1fr">
+        <button class="tiny-btn ${bus.mute ? "mute-on" : ""}" data-act="bmute">M</button>
+        <button class="tiny-btn ${bus.afl ? "cue-on" : ""}" data-act="bafl">AFL</button>
+      </div>
+    `;
+
+    strip.querySelector('[data-act="bdel"]').addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.onAir) { toast("Заблоковано в ON AIR"); return; }
+      const rem = arr.splice(idx, 1)[0];
+      syncStripFilterChips();
+      renderMixerStrips();
+      toast(`Прибрано «${rem.name}»`);
+    });
+
+    const gluePwr = strip.querySelector("[data-bus-glue]");
+    if (gluePwr) gluePwr.addEventListener("click", () => { bus.glueOn = !bus.glueOn; renderMixerStrips(); });
+    const glueOpen = strip.querySelector("[data-bus-open]");
+    if (glueOpen) glueOpen.addEventListener("click", () => openPluginModal("comp"));
+
+    strip.querySelector('[data-act="bmute"]').addEventListener("click", () => { bus.mute = !bus.mute; renderMixerStrips(); });
+    strip.querySelector('[data-act="bafl"]').addEventListener("click", () => { bus.afl = !bus.afl; syncCuePill(); renderMixerStrips(); });
+
+    const fader = strip.querySelector(".v-fader");
+    const dbEl = strip.querySelector(".ch-db-val");
+    fader.addEventListener("input", (e) => {
+      bus.fader = Number(e.target.value);
+      dbEl.textContent = formatFaderDb(bus.fader);
+    });
+    fader.addEventListener("dblclick", () => {
+      bus.fader = 0.0;
+      fader.value = "0";
+      dbEl.textContent = "0.0";
+      toast(`${bus.name}: фейдер 0.0 dB (Unity)`);
+    });
+
+    const pkEl = strip.querySelector(".ch-peak-val");
+    pkEl.addEventListener("click", () => { bus.clipped = false; });
+
+    meterCanvases.set(`bus_${bus.uid}`, strip.querySelector(".ch-meter"));
+    peakReadouts.set(`bus_${bus.uid}`, pkEl);
+    return strip;
+  }
+
   function renderMixerStrips() {
     const wrap = $("mixerStrips");
     const prevScroll = wrap.scrollLeft;
     wrap.innerHTML = "";
     meterCanvases.clear();
+    peakReadouts.clear();
     grBars.clear();
 
-    $("scrollJumps").classList.toggle("hidden", state.mixerLayer !== "channels");
+    let appendedAny = false;
+    const addDividerIfNeeded = () => {
+      if (appendedAny) {
+        const div = document.createElement("div");
+        div.className = "console-divider";
+        wrap.appendChild(div);
+      }
+      appendedAny = true;
+    };
 
-    if (state.mixerLayer === "channels") {
-      const widthCls = `width-${state.stripCfg.width}`;
-      state.channels.forEach((ch, idx) => {
-        const strip = document.createElement("div");
-        strip.className = `ch-strip ${widthCls}` + (state.selectedCh === idx ? " selected" : "");
-        const dbStr = ch.fader <= -59 ? "-∞" : (ch.fader > 0 ? `+${ch.fader.toFixed(1)}` : ch.fader.toFixed(1));
-
-        const trimHtml = state.stripCfg.trim
-          ? `<div class="ch-trim-row"><span>Tr</span><input type="range" class="ch-trim-in" min="-24" max="36" step="1" value="${ch.trim}" /></div>`
-          : "";
-        const routingHtml = state.stripCfg.routing
-          ? `<div class="ch-badges">
-               <button class="mini-pill ${ch.pgm ? "on-blue" : ""}" data-act="pgm">PGM</button>
-               <button class="mini-pill ${ch.clean ? "on-green" : ""}" data-act="clean">CLN</button>
-             </div>`
-          : "";
-        const pluginsHtml = state.stripCfg.plugins
-          ? `<div class="ch-badges">
-               <button class="mini-pill ${ch.eqOn ? "on-blue" : ""}" data-act="eq" title="Відкрити вікно EQ">EQ</button>
-               <button class="mini-pill ${ch.compOn ? "on-blue" : ""}" data-act="comp" title="Відкрити вікно Компресора">CMP</button>
-             </div>`
-          : "";
-        const grHtml = state.stripCfg.gr
-          ? `<div class="ch-gr-bar" title="Gain Reduction"><div class="ch-gr-fill"></div></div>`
-          : "";
-        const actionsCols = state.stripCfg.arm ? "repeat(3, 1fr)" : "1fr 1fr";
-        const armBtnHtml = state.stripCfg.arm
-          ? `<button class="tiny-btn ${ch.arm ? "arm-on" : ""}" data-act="arm">R</button>`
-          : "";
-
-        strip.innerHTML = `
-          <div class="ch-top">
-            <div class="ch-head-row">
-              <span class="mono">${String(idx + 1).padStart(2, "0")}</span>
-              <span>${ch.failover === "auto" ? "A/B" : ""}</span>
-            </div>
-            <div class="ch-name" title="Клік — вибрати канал; подвійний клік — вікно DSP">${ch.name}</div>
-            ${trimHtml}
-            ${routingHtml}
-            ${pluginsHtml}
-            ${grHtml}
-          </div>
-          <div class="ch-fader-area">
-            <div class="fader-col">
-              <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${ch.fader}" />
-            </div>
-            <canvas class="ch-meter" width="12" height="145"></canvas>
-          </div>
-          <div class="ch-db mono">${dbStr} dB</div>
-          <div class="ch-actions" style="grid-template-columns:${actionsCols}">
-            <button class="tiny-btn ${ch.mute ? "mute-on" : ""}" data-act="mute">M</button>
-            <button class="tiny-btn ${ch.pfl ? "cue-on" : ""}" data-act="pfl">PFL</button>
-            ${armBtnHtml}
-          </div>
-        `;
-
-        // Select channel on click
-        strip.addEventListener("mousedown", () => {
-          if (state.selectedCh !== idx) {
-            state.selectedCh = idx;
-            wrap.querySelectorAll(".ch-strip.selected").forEach((s) => s.classList.remove("selected"));
-            strip.classList.add("selected");
-            syncDockedDspAndFx();
-          }
-        });
-
-        strip.querySelector(".ch-name").addEventListener("dblclick", () => {
-          state.selectedCh = idx;
-          openPluginModal("dsp");
-        });
-
-        const trimEl = strip.querySelector(".ch-trim-in");
-        if (trimEl) {
-          trimEl.addEventListener("input", (e) => { ch.trim = Number(e.target.value); });
-        }
-
-        const bindBtn = (sel, fn) => { const b = strip.querySelector(sel); if (b) b.addEventListener("click", fn); };
-        bindBtn('[data-act="pgm"]', () => { ch.pgm = !ch.pgm; renderMixerStrips(); });
-        bindBtn('[data-act="clean"]', () => { ch.clean = !ch.clean; renderMixerStrips(); });
-        bindBtn('[data-act="eq"]', () => { state.selectedCh = idx; openPluginModal("dsp"); });
-        bindBtn('[data-act="comp"]', () => { state.selectedCh = idx; openPluginModal("comp"); });
-        bindBtn('[data-act="mute"]', () => { ch.mute = !ch.mute; renderMixerStrips(); });
-        bindBtn('[data-act="pfl"]', () => { ch.pfl = !ch.pfl; syncCuePill(); renderMixerStrips(); });
-        bindBtn('[data-act="arm"]', () => { ch.arm = !ch.arm; renderMixerStrips(); });
-
-        const fader = strip.querySelector(".v-fader");
-        const dbEl = strip.querySelector(".ch-db");
-        fader.addEventListener("input", (e) => {
-          ch.fader = Number(e.target.value);
-          dbEl.textContent = (ch.fader <= -59 ? "-∞" : (ch.fader > 0 ? `+${ch.fader.toFixed(1)}` : ch.fader.toFixed(1))) + " dB";
-        });
-
-        meterCanvases.set(`ch_${idx}`, strip.querySelector(".ch-meter"));
-        const grFill = strip.querySelector(".ch-gr-fill");
-        if (grFill) grBars.set(idx, grFill);
-        wrap.appendChild(strip);
-      });
-    } else {
-      const list =
-        state.mixerLayer === "stems" ? STEM_NAMES :
-        state.mixerLayer === "aux" ? AUX_NAMES :
-        state.mixerLayer === "mixminus" ? MM_NAMES : DCA_NAMES;
-      const offset =
-        state.mixerLayer === "stems" ? 0 :
-        state.mixerLayer === "aux" ? 8 :
-        state.mixerLayer === "mixminus" ? 16 : 24;
-
-      list.forEach((name, i) => {
-        const bi = offset + i;
-        const strip = document.createElement("div");
-        strip.className = `ch-strip width-${state.stripCfg.width}`;
-        const val = state.busFaders[bi];
-        const muted = state.busMutes[bi] === 1;
-        strip.innerHTML = `
-          <div class="ch-top">
-            <div class="ch-head-row"><span class="mono">${state.mixerLayer.toUpperCase()}</span><span>${i + 1}</span></div>
-            <div class="ch-name">${name}</div>
-          </div>
-          <div class="ch-fader-area">
-            <div class="fader-col">
-              <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${val}" />
-            </div>
-            <canvas class="ch-meter" width="12" height="145"></canvas>
-          </div>
-          <div class="ch-db mono">${val.toFixed(1)} dB</div>
-          <div class="ch-actions" style="grid-template-columns:1fr 1fr">
-            <button class="tiny-btn ${muted ? "mute-on" : ""}" data-act="bmute">M</button>
-            <button class="tiny-btn" data-act="bafl">AFL</button>
-          </div>
-        `;
-        const fader = strip.querySelector(".v-fader");
-        const dbEl = strip.querySelector(".ch-db");
-        fader.addEventListener("input", (e) => {
-          state.busFaders[bi] = Number(e.target.value);
-          dbEl.textContent = `${state.busFaders[bi].toFixed(1)} dB`;
-        });
-        strip.querySelector('[data-act="bmute"]').addEventListener("click", () => {
-          state.busMutes[bi] = muted ? 0 : 1;
-          renderMixerStrips();
-        });
-        meterCanvases.set(`bus_${bi}`, strip.querySelector(".ch-meter"));
-        wrap.appendChild(strip);
-      });
+    if (state.showTypes.channels && state.channels.length > 0) {
+      addDividerIfNeeded();
+      state.channels.forEach((ch, idx) => wrap.appendChild(buildChannelStrip(ch, idx)));
     }
+    if (state.showTypes.stems && state.stems.length > 0) {
+      addDividerIfNeeded();
+      state.stems.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.stems, idx)));
+    }
+    if (state.showTypes.vca && state.vcas.length > 0) {
+      addDividerIfNeeded();
+      state.vcas.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.vcas, idx)));
+    }
+    if (state.showTypes.aux && state.auxes.length > 0) {
+      addDividerIfNeeded();
+      state.auxes.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.auxes, idx)));
+    }
+    if (state.showTypes.mixminus && state.mixminuses.length > 0) {
+      addDividerIfNeeded();
+      state.mixminuses.forEach((b, idx) => wrap.appendChild(buildBusStrip(b, state.mixminuses, idx)));
+    }
+
     wrap.scrollLeft = prevScroll;
   }
 
   function syncCuePill() {
     let cnt = (state.pgmAfl ? 1 : 0) + (state.cleanAfl ? 1 : 0);
     state.channels.forEach((c) => { if (c.pfl) cnt++; });
+    [...state.stems, ...state.vcas, ...state.auxes, ...state.mixminuses].forEach((b) => { if (b.afl) cnt++; });
     $("btnClearCue").classList.toggle("hidden", cnt === 0);
     $("cuePillLabel").textContent = `CUE · ${cnt}`;
   }
 
-  // ==================== 4. FLOATING PLUGIN & SETTINGS WINDOWS (WITH EXPAND TO FULLSCREEN) ====================
+  // ==================== FLOATING PLUGIN & SETTINGS WINDOWS ====================
   function openPluginModal(kind) {
     state.activeModal = kind;
-    const ch = state.channels[state.selectedCh];
+    const ch = getSelectedChannel() || state.channels[0];
     const body = $("pwBody");
     const badge = $("pwBadge");
     const title = $("pwTitle");
@@ -408,13 +621,13 @@
 
     let targetTab = "dsp";
     if (kind === "dsp") {
-      badge.textContent = "8-BAND EQ / DSP";
-      title.textContent = `Обробка каналу · ${String(ch.id + 1).padStart(2, "0")} ${ch.name}`;
+      badge.textContent = "8-BAND EQ";
+      title.textContent = `Еквалайзер · ${String(state.selectedCh + 1).padStart(2, "0")} ${ch.name}`;
       targetTab = "dsp";
       const band = ch.bands[state.selectedBand];
       body.innerHTML = `
         <div class="inline-row">
-          <span class="row-lbl">8-смуговий ZDF / Dynamic EQ + RTA</span>
+          <span class="row-lbl">8-смуговий ZDF / Dynamic EQ + Pre/Post RTA</span>
           <div class="card-head-actions">
             <button class="secondary-btn" id="mBtnKillFb">Kill Feedback</button>
             <label class="switch small"><input type="checkbox" id="mChkEqOn" ${ch.eqOn ? "checked" : ""} /><span class="switch-slider"></span></label>
@@ -432,17 +645,9 @@
             <input type="range" id="mRngGain" min="-18" max="18" step="0.5" value="${band.gain}" />
           </div>
         </div>
-        <div class="dock-dsp-grid">
-          <label class="dock-toggle"><input type="checkbox" id="mChkDenoise" ${ch.denoise ? "checked" : ""} /><span>Bark Шумодав</span></label>
-          <label class="dock-toggle"><input type="checkbox" id="mChkGate" ${ch.gate ? "checked" : ""} /><span>De-Bleed Gate</span></label>
-          <label class="dock-toggle"><input type="checkbox" id="mChkDeEss" ${ch.deess ? "checked" : ""} /><span>De-Esser</span></label>
-          <label class="dock-toggle"><input type="checkbox" id="mChkComp" ${ch.compOn ? "checked" : ""} /><span>Компресор</span></label>
-          <label class="dock-toggle"><input type="checkbox" id="mChkRider" ${ch.riderOn ? "checked" : ""} /><span>Speech Rider</span></label>
-        </div>
       `;
-
       const bandsRow = $("mEqBands");
-      ch.bands.forEach((b, i) => {
+      ch.bands.forEach((_, i) => {
         const btn = document.createElement("button");
         btn.className = "band-btn" + (state.selectedBand === i ? " active" : "");
         btn.textContent = `${i + 1}`;
@@ -466,29 +671,56 @@
         openPluginModal("dsp");
         toast("Резонанс 2.84 кГц вирізано");
       });
-      $("mChkDenoise").addEventListener("change", (e) => { ch.denoise = e.target.checked; syncDockedDspAndFx(); });
-      $("mChkGate").addEventListener("change", (e) => { ch.gate = e.target.checked; syncDockedDspAndFx(); });
-      $("mChkDeEss").addEventListener("change", (e) => { ch.deess = e.target.checked; });
-      $("mChkComp").addEventListener("change", (e) => { ch.compOn = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
-      $("mChkRider").addEventListener("change", (e) => { ch.riderOn = e.target.checked; syncDockedDspAndFx(); });
       requestAnimationFrame(() => drawEqCanvas($("modalEqCanvas")));
+
+    } else if (kind === "clean") {
+      badge.textContent = "ЧИСТКА МОВИ";
+      title.textContent = `De-Hum / Denoiser / Gate / De-Esser · ${ch.name}`;
+      targetTab = "dsp";
+      body.innerHTML = `
+        <div class="clean-toggles-grid">
+          <div class="clean-mod">
+            <div class="cm-head"><span>De-Hum 50 Гц</span><label class="switch small"><input type="checkbox" id="mcDeHum" ${ch.dehum ? "checked" : ""} /><span class="switch-slider"></span></label></div>
+            <span class="cm-sub">Адаптивний режектор до 8 гармонік</span>
+          </div>
+          <div class="clean-mod">
+            <div class="cm-head"><span>Bark Шумодав</span><label class="switch small"><input type="checkbox" id="mcDenoise" ${ch.denoise ? "checked" : ""} /><span class="switch-slider"></span></label></div>
+            <input type="range" id="mcRngDn" min="0" max="18" step="1" value="${ch.denoiseDb}" />
+          </div>
+          <div class="clean-mod">
+            <div class="cm-head"><span>De-Bleed Gate</span><label class="switch small"><input type="checkbox" id="mcGate" ${ch.gate ? "checked" : ""} /><span class="switch-slider"></span></label></div>
+            <input type="range" id="mcRngGate" min="-70" max="-20" step="1" value="${ch.gateThr}" />
+          </div>
+          <div class="clean-mod">
+            <div class="cm-head"><span>Split De-Esser</span><label class="switch small"><input type="checkbox" id="mcDeEss" ${ch.deess ? "checked" : ""} /><span class="switch-slider"></span></label></div>
+            <input type="range" id="mcRngDeEss" min="0" max="16" step="1" value="${ch.deessDb}" />
+          </div>
+        </div>
+      `;
+      $("mcDeHum").addEventListener("change", (e) => { ch.dehum = e.target.checked; renderMixerStrips(); });
+      $("mcDenoise").addEventListener("change", (e) => { ch.denoise = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
+      $("mcRngDn").addEventListener("input", (e) => { ch.denoiseDb = Number(e.target.value); });
+      $("mcGate").addEventListener("change", (e) => { ch.gate = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
+      $("mcRngGate").addEventListener("input", (e) => { ch.gateThr = Number(e.target.value); });
+      $("mcDeEss").addEventListener("change", (e) => { ch.deess = e.target.checked; renderMixerStrips(); });
+      $("mcRngDeEss").addEventListener("input", (e) => { ch.deessDb = Number(e.target.value); });
 
     } else if (kind === "comp") {
       badge.textContent = "ДИНАМІКА";
-      title.textContent = `Компресор & Speech Rider · ${String(ch.id + 1).padStart(2, "0")} ${ch.name}`;
+      title.textContent = `Компресор & Speech Rider · ${ch.name}`;
       targetTab = "dsp";
       body.innerHTML = `
         <div class="inline-row">
-          <span class="row-lbl">Активувати компресор (${ch.compMode === "opto" ? "Smooth Opto" : "Fast VCA"})</span>
+          <span class="row-lbl">Компресор (${ch.compMode === "opto" ? "Smooth Opto" : "Fast VCA"})</span>
           <label class="switch"><input type="checkbox" id="mCompOn" ${ch.compOn ? "checked" : ""} /><span class="switch-slider"></span></label>
         </div>
         <div class="grid-2">
           <div class="ctrl-item">
-            <div class="ctrl-top"><span>Поріг (Threshold)</span><strong class="mono" id="mCompThrVal">${ch.compThr} дБ</strong></div>
+            <div class="ctrl-top"><span>Поріг</span><strong class="mono" id="mCompThrVal">${ch.compThr} дБ</strong></div>
             <input type="range" id="mCompThr" min="-40" max="0" step="1" value="${ch.compThr}" />
           </div>
           <div class="ctrl-item">
-            <div class="ctrl-top"><span>Стиснення (Ratio)</span><strong class="mono" id="mCompRatVal">${ch.compRatio.toFixed(1)} : 1</strong></div>
+            <div class="ctrl-top"><span>Стиснення</span><strong class="mono" id="mCompRatVal">${ch.compRatio.toFixed(1)} : 1</strong></div>
             <input type="range" id="mCompRat" min="1.2" max="12" step="0.1" value="${ch.compRatio}" />
           </div>
         </div>
@@ -500,7 +732,7 @@
       $("mCompOn").addEventListener("change", (e) => { ch.compOn = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
       $("mCompThr").addEventListener("input", (e) => { ch.compThr = Number(e.target.value); $("mCompThrVal").textContent = `${ch.compThr} дБ`; });
       $("mCompRat").addEventListener("input", (e) => { ch.compRatio = Number(e.target.value); $("mCompRatVal").textContent = `${ch.compRatio.toFixed(1)} : 1`; });
-      $("mCompRider").addEventListener("change", (e) => { ch.riderOn = e.target.checked; syncDockedDspAndFx(); });
+      $("mCompRider").addEventListener("change", (e) => { ch.riderOn = e.target.checked; renderMixerStrips(); syncDockedDspAndFx(); });
 
     } else if (kind === "automix") {
       badge.textContent = "АВТОМІКС І FX";
@@ -562,10 +794,7 @@
       $("mBtnRec").addEventListener("click", () => { toggleRecording(); openPluginModal("system"); });
     }
 
-    expandBtn.onclick = () => {
-      closePluginModal();
-      setTab(targetTab);
-    };
+    expandBtn.onclick = () => { closePluginModal(); setTab(targetTab); };
     $("pluginModalBackdrop").classList.remove("hidden");
   }
 
@@ -584,15 +813,11 @@
       opt.textContent = `Канал ${String(i + 1).padStart(2, "0")} · ${ch.name}`;
       sel.appendChild(opt);
     });
-    sel.addEventListener("change", (e) => {
-      state.selectedCh = Number(e.target.value);
-      syncDspInspector();
-      drawEqCanvas($("eqCanvas"));
-    });
   }
 
   function syncDspInspector() {
-    const ch = state.channels[state.selectedCh];
+    const ch = getSelectedChannel();
+    if (!ch) return;
     $("dspChannelSelect").value = String(state.selectedCh);
     $("chkEqOn").checked = ch.eqOn;
     $("rngTrim").value = ch.trim;
@@ -624,11 +849,7 @@
       const btn = document.createElement("button");
       btn.className = "band-btn" + (state.selectedBand === i ? " active" : "");
       btn.textContent = `${i + 1} · ${b.freq >= 1000 ? (b.freq / 1000).toFixed(1) + "k" : b.freq}`;
-      btn.addEventListener("click", () => {
-        state.selectedBand = i;
-        syncDspInspector();
-        drawEqCanvas($("eqCanvas"));
-      });
+      btn.addEventListener("click", () => { state.selectedBand = i; syncDspInspector(); drawEqCanvas($("eqCanvas")); });
       row.appendChild(btn);
     });
 
@@ -645,22 +866,20 @@
 
   function drawEqCanvas(canvas, ts = 0) {
     if (!canvas) return;
+    const ch = getSelectedChannel();
+    if (!ch) return;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 20) return;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.floor(rect.width * dpr);
     const h = Math.floor(rect.height * dpr);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, w, h);
 
     const gridCol = cssVar("--chart-grid");
     const blueCol = cssVar("--accent-blue");
     const textMuted = cssVar("--text-muted");
-    const ch = state.channels[state.selectedCh];
 
     ctx.strokeStyle = gridCol;
     ctx.lineWidth = 1 * dpr;
@@ -706,8 +925,7 @@
         }
       }
       const y = h * 0.5 - (db / 20) * (h * 0.44);
-      if (px === 0) ctx.moveTo(px, y);
-      else ctx.lineTo(px, y);
+      if (px === 0) ctx.moveTo(px, y); else ctx.lineTo(px, y);
     }
     ctx.stroke();
 
@@ -788,7 +1006,7 @@
     });
   }
 
-  // ==================== MASTER LOUDNESS HISTORY GRAPH ====================
+  // ==================== MASTER LOUDNESS GRAPH ====================
   function drawLufsHistory() {
     const canvas = $("lufsHistoryCanvas");
     if (!canvas || state.tab !== "master") return;
@@ -797,10 +1015,7 @@
     const dpr = window.devicePixelRatio || 1;
     const w = Math.floor(rect.width * dpr);
     const h = Math.floor(rect.height * dpr);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, w, h);
 
@@ -811,10 +1026,7 @@
     const yOfLufs = (v) => ((0 - v) / 36) * h;
     ctx.strokeStyle = grid;
     ctx.lineWidth = 1 * dpr;
-    [-6, -14, -23, -30].forEach((lv) => {
-      const y = yOfLufs(lv);
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-    });
+    [-6, -14, -23, -30].forEach((lv) => { const y = yOfLufs(lv); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); });
 
     const ty = yOfLufs(state.targetLufs);
     ctx.strokeStyle = green;
@@ -828,24 +1040,17 @@
     grad.addColorStop(1, "rgba(78, 139, 255, 0.01)");
 
     ctx.beginPath();
-    pts.forEach((v, i) => {
-      const x = (i / (pts.length - 1)) * w;
-      const y = yOfLufs(v);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
+    pts.forEach((v, i) => { const x = (i / (pts.length - 1)) * w; const y = yOfLufs(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
     ctx.strokeStyle = blue;
     ctx.lineWidth = 2 * dpr;
     ctx.stroke();
 
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
   }
 
-  // ==================== 60 FPS LIVE METERS (WITH VIEWPORT CULLING) ====================
+  // ==================== 60 FPS METERS & LIVE dBFS SIGNAL READOUTS ====================
   function drawVerticalMeter(canvas, lv, pk) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -860,7 +1065,7 @@
       const fh = h * clamped;
       const grad = ctx.createLinearGradient(0, h, 0, 0);
       grad.addColorStop(0, cssVar("--accent-green"));
-      grad.addColorStop(0.78, cssVar("--accent-green"));
+      grad.addColorStop(0.76, cssVar("--accent-green"));
       grad.addColorStop(0.9, cssVar("--accent-amber"));
       grad.addColorStop(1, cssVar("--accent-red"));
       ctx.fillStyle = grad;
@@ -872,20 +1077,39 @@
     }
   }
 
+  function updatePeakReadoutEl(el, lv, clipped) {
+    if (!el) return;
+    if (clipped) {
+      el.textContent = "CLIP";
+      el.className = "ch-peak-val clip";
+      return;
+    }
+    const db = linearToDbfs(lv);
+    el.textContent = db <= -59 ? "-∞" : `${db.toFixed(1)}`;
+    el.className = "ch-peak-val" + (db > -3.5 ? " warn" : "");
+  }
+
   let lastSec = 0;
+  let frameCnt = 0;
   function tick(ts) {
     const t = ts * 0.001;
+    frameCnt++;
+    const updateTextNow = (frameCnt % 5) === 0;
 
     let pgmSum = 0;
     let cleanSum = 0;
     for (let i = 0; i < state.channels.length; i++) {
       const ch = state.channels[i];
+      // Linked VCA gain scaling
+      const vca = state.vcas[ch.vcaIdx];
+      const vcaGain = vca ? (vca.mute ? 0 : Math.pow(10, Math.max(-60, vca.fader) / 20)) : 1;
       const wave = 0.5 + 0.5 * Math.sin(t * (1.5 + (i % 11) * 0.23) + i * 0.9);
       const speech = Math.pow(0.5 + 0.5 * Math.sin(t * 2.7 + i * 1.7), 3);
-      const gain = ch.mute ? 0 : Math.pow(10, Math.max(-60, ch.fader) / 20);
-      const raw = (0.18 + 0.48 * wave + 0.28 * speech) * Math.min(1.2, gain);
+      const gain = ch.mute ? 0 : Math.pow(10, Math.max(-60, ch.fader) / 20) * vcaGain;
+      const raw = (0.18 + 0.45 * wave + 0.25 * speech) * Math.min(1.4, gain);
       ch.level = raw > ch.level ? raw : ch.level * 0.9;
       ch.peak = Math.max(ch.level, ch.peak * 0.992);
+      if (ch.level >= 0.995) ch.clipped = true;
       ch.grPct = ch.compOn && ch.level > 0.55 ? Math.min(100, (ch.level - 0.55) * 160) : 0;
       if (ch.pgm && ch.level > pgmSum) pgmSum = ch.level;
       if (ch.clean && ch.level > cleanSum) cleanSum = ch.level;
@@ -894,32 +1118,47 @@
     if (state.tab === "mixer") {
       const scroller = $("mixerStrips");
       const sRect = scroller.getBoundingClientRect();
-      if (state.mixerLayer === "channels") {
-        // Viewport culling: only repaint meters currently visible on screen!
+
+      if (state.showTypes.channels) {
         for (let i = 0; i < state.channels.length; i++) {
-          const cv = meterCanvases.get(`ch_${i}`);
+          const ch = state.channels[i];
+          const cv = meterCanvases.get(`ch_${ch.uid}`);
           if (!cv) continue;
           const r = cv.getBoundingClientRect();
           if (r.right < sRect.left - 40 || r.left > sRect.right + 40) continue;
-          drawVerticalMeter(cv, state.channels[i].level, state.channels[i].peak);
-          const gr = grBars.get(i);
-          if (gr) gr.style.width = `${Math.round(state.channels[i].grPct)}%`;
+          drawVerticalMeter(cv, ch.level, ch.peak);
+          if (updateTextNow) updatePeakReadoutEl(peakReadouts.get(`ch_${ch.uid}`), ch.peak, ch.clipped);
+          const gr = grBars.get(ch.uid);
+          if (gr) gr.style.width = `${Math.round(ch.grPct)}%`;
         }
-      } else {
-        for (let bi = 0; bi < 32; bi++) {
-          const cv = meterCanvases.get(`bus_${bi}`);
-          if (cv) {
-            const v = state.busMutes[bi] ? 0 : (0.35 + 0.4 * Math.abs(Math.sin(t * 1.6 + bi)));
-            drawVerticalMeter(cv, v, Math.min(0.95, v + 0.08));
-          }
-        }
+      }
+
+      const allBuses = [
+        ...(state.showTypes.stems ? state.stems : []),
+        ...(state.showTypes.vca ? state.vcas : []),
+        ...(state.showTypes.aux ? state.auxes : []),
+        ...(state.showTypes.mixminus ? state.mixminuses : []),
+      ];
+      for (let i = 0; i < allBuses.length; i++) {
+        const b = allBuses[i];
+        const cv = meterCanvases.get(`bus_${b.uid}`);
+        if (!cv) continue;
+        const r = cv.getBoundingClientRect();
+        if (r.right < sRect.left - 40 || r.left > sRect.right + 40) continue;
+        const gain = b.mute ? 0 : Math.pow(10, Math.max(-60, b.fader) / 20);
+        const raw = (0.28 + 0.38 * Math.abs(Math.sin(t * 1.5 + b.uid * 0.8))) * Math.min(1.4, gain);
+        b.level = raw > b.level ? raw : b.level * 0.9;
+        b.peak = Math.max(b.level, b.peak * 0.992);
+        if (b.level >= 0.995) b.clipped = true;
+        drawVerticalMeter(cv, b.level, b.peak);
+        if (updateTextNow) updatePeakReadoutEl(peakReadouts.get(`bus_${b.uid}`), b.peak, b.clipped);
       }
 
       if (state.panels.masterDock) {
         const pgmLv = state.pgmMute ? 0 : pgmSum * Math.pow(10, state.pgmDb / 20);
         const cleanLv = state.cleanMute ? 0 : cleanSum * Math.pow(10, state.cleanDb / 20);
-        drawVerticalMeter($("meterPgm"), pgmLv, Math.min(0.96, pgmLv + 0.06));
-        drawVerticalMeter($("meterClean"), cleanLv, Math.min(0.96, cleanLv + 0.06));
+        drawVerticalMeter($("meterPgm"), pgmLv, Math.min(0.96, pgmLv + 0.05));
+        drawVerticalMeter($("meterClean"), cleanLv, Math.min(0.96, cleanLv + 0.05));
       }
     } else if (state.tab === "dsp") {
       drawEqCanvas($("eqCanvas"), ts);
@@ -929,14 +1168,11 @@
       amxBars.forEach((b, i) => {
         const share = weights[i] / sum;
         b.fill.style.width = `${Math.round(share * 100)}%`;
-        const db = 20 * Math.log10(Math.max(0.02, share));
-        b.txt.textContent = `${db.toFixed(1)} dB`;
+        b.txt.textContent = `${(20 * Math.log10(Math.max(0.02, share))).toFixed(1)} dB`;
       });
     }
 
-    if (state.activeModal === "dsp") {
-      drawEqCanvas($("modalEqCanvas"), ts);
-    }
+    if (state.activeModal === "dsp") drawEqCanvas($("modalEqCanvas"), ts);
 
     const sec = Math.floor(t);
     if (sec !== lastSec) {
@@ -966,7 +1202,7 @@
     requestAnimationFrame(tick);
   }
 
-  // ==================== HELPERS & EVENT BINDINGS ====================
+  // ==================== HELPERS & EVENTS ====================
   function setSeg(id, val) {
     const el = $(id);
     if (!el) return;
@@ -975,10 +1211,7 @@
 
   function bindSeg(id, cb) {
     $(id).querySelectorAll(".seg-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        setSeg(id, b.dataset.val);
-        cb(b.dataset.val);
-      });
+      b.addEventListener("click", () => { setSeg(id, b.dataset.val); cb(b.dataset.val); });
     });
   }
 
@@ -988,27 +1221,24 @@
     $("recQuickLabel").textContent = state.recording ? "Йде запис RF64…" : "Запис RF64";
     $("btnRecMain").textContent = state.recording ? "Зупинити запис" : "Почати запис";
     $("navRecBadge").textContent = state.recording ? "REC" : "RF64";
-    toast(state.recording ? "Запис RF64 Poly-WAV + Pre-Roll 15 с розпочато" : "Запис завершено і збережено на диск");
+    toast(state.recording ? "Запис RF64 Poly-WAV + Pre-Roll 15 с розпочато" : "Запис збережено на диск");
   }
 
   function closeAllPopovers() {
     $("overflowMenu").classList.add("hidden");
     $("layoutCustomizer").classList.add("hidden");
+    $("addStripMenu").classList.add("hidden");
   }
 
   function initEvents() {
-    // Main tabs
-    $("mainNav").querySelectorAll(".nav-pill-btn").forEach((b) => {
-      b.addEventListener("click", () => setTab(b.dataset.tab));
-    });
+    $("mainNav").querySelectorAll(".nav-pill-btn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 
-    // Scale controls (- 100% +)
+    // Scale pill (- 100% +)
     $("btnScaleDown").addEventListener("click", () => setUiScale(state.uiScale - 0.05));
     $("btnScaleUp").addEventListener("click", () => setUiScale(state.uiScale + 0.05));
     $("btnScaleReset").addEventListener("click", () => setUiScale(1.0));
     $("pmResetScale").addEventListener("click", () => { closeAllPopovers(); setUiScale(1.0); });
 
-    // Theme & Topbar pills
     $("btnThemeToggle").addEventListener("click", toggleTheme);
 
     $("btnOnAir").addEventListener("click", () => {
@@ -1024,17 +1254,73 @@
       state.vsc = !state.vsc;
       $("btnVscToggle").classList.toggle("vsc-active", state.vsc);
       $("vscPillLabel").textContent = state.vsc ? "VSC (Саундчек)" : "LIVE";
-      toast(state.vsc ? "Virtual Soundcheck активовано" : "Повернуто живі входи LIVE");
     });
 
     $("btnClearCue").addEventListener("click", () => {
-      state.pgmAfl = false;
-      state.cleanAfl = false;
+      state.pgmAfl = false; state.cleanAfl = false;
       state.channels.forEach((c) => { c.pfl = false; });
+      [...state.stems, ...state.vcas, ...state.auxes, ...state.mixminuses].forEach((b) => { b.afl = false; });
       $("btnPgmAfl").classList.remove("cue-on");
       $("btnCleanAfl").classList.remove("cue-on");
       syncCuePill();
       renderMixerStrips();
+    });
+
+    // Toggle presence of Channels / Stems / VCA / Aux / Mix-Minus on main console
+    $("consoleStripToggles").querySelectorAll("[data-show-type]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = btn.dataset.showType;
+        state.showTypes[t] = !state.showTypes[t];
+        syncStripFilterChips();
+        renderMixerStrips();
+      });
+    });
+
+    // "+ Додати" menu (Channel / Bus Stem / VCA / Aux / Mix-Minus)
+    $("btnAddStripMenu").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const wasHidden = $("addStripMenu").classList.contains("hidden");
+      closeAllPopovers();
+      if (wasHidden) $("addStripMenu").classList.remove("hidden");
+    });
+
+    $("addStripMenu").querySelectorAll("[data-add-strip]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        closeAllPopovers();
+        const kind = btn.dataset.addStrip;
+        if (kind === "channel") {
+          const ch = makeChannel(state.channels.length, `Канал ${state.channels.length + 1}`);
+          state.channels.push(ch);
+          state.showTypes.channels = true;
+          state.selectedCh = state.channels.length - 1;
+          initDspChannelDropdown();
+          toast(`Додано «${ch.name}»`);
+        } else if (kind === "stem") {
+          const b = makeBus("stem", `Bus · Стем ${state.stems.length + 1}`);
+          state.stems.push(b);
+          state.showTypes.stems = true;
+          toast(`Додано бас-шину «${b.name}»`);
+        } else if (kind === "vca") {
+          const b = makeBus("vca", `VCA ${state.vcas.length + 1} · Група`);
+          state.vcas.push(b);
+          state.showTypes.vca = true;
+          toast(`Додано групу «${b.name}»`);
+        } else if (kind === "aux") {
+          const b = makeBus("aux", `Aux / IEM ${state.auxes.length + 1}`);
+          state.auxes.push(b);
+          state.showTypes.aux = true;
+          toast(`Додано посил «${b.name}»`);
+        } else if (kind === "mixminus") {
+          const b = makeBus("mixminus", `N-1 Гість ${state.mixminuses.length + 1}`);
+          state.mixminuses.push(b);
+          state.showTypes.mixminus = true;
+          toast(`Додано шину «${b.name}»`);
+        }
+        syncStripFilterChips();
+        renderMixerStrips();
+        const scroller = $("mixerStrips");
+        scroller.scrollTo({ left: scroller.scrollWidth, behavior: "smooth" });
+      });
     });
 
     // Popover menus (Overflow ... & Layout Customizer)
@@ -1062,23 +1348,14 @@
     $("layoutCustomizer").addEventListener("click", (e) => e.stopPropagation());
     document.addEventListener("click", closeAllPopovers);
 
-    // Customizer checkboxes & presets
     document.querySelectorAll("[data-panel]").forEach((chk) => {
-      chk.addEventListener("change", () => {
-        state.panels[chk.dataset.panel] = chk.checked;
-        applyModularLayout();
-      });
+      chk.addEventListener("change", () => { state.panels[chk.dataset.panel] = chk.checked; applyModularLayout(); });
     });
     document.querySelectorAll("[data-strip]").forEach((chk) => {
-      chk.addEventListener("change", () => {
-        state.stripCfg[chk.dataset.strip] = chk.checked;
-        renderMixerStrips();
-      });
+      chk.addEventListener("change", () => { state.stripCfg[chk.dataset.strip] = chk.checked; renderMixerStrips(); });
     });
-    bindSeg("stripWidthSelect", (v) => {
-      state.stripCfg.width = v;
-      renderMixerStrips();
-    });
+    bindSeg("stripWidthSelect", (v) => { state.stripCfg.width = v; renderMixerStrips(); });
+
     document.querySelectorAll("[data-layout-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("[data-layout-preset]").forEach((x) => x.classList.remove("active"));
@@ -1096,22 +1373,14 @@
         }
         applyModularLayout();
         renderMixerStrips();
-        toast(`Компонування: ${btn.textContent}`);
       });
     });
 
-    // Dock close buttons & modal/tab triggers
     document.querySelectorAll("[data-hide-panel]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.panels[btn.dataset.hidePanel] = false;
-        applyModularLayout();
-      });
+      btn.addEventListener("click", () => { state.panels[btn.dataset.hidePanel] = false; applyModularLayout(); });
     });
     document.querySelectorAll("[data-open-modal]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        closeAllPopovers();
-        openPluginModal(btn.dataset.openModal);
-      });
+      btn.addEventListener("click", () => { closeAllPopovers(); openPluginModal(btn.dataset.openModal); });
     });
     document.querySelectorAll("[data-goto-tab]").forEach((btn) => {
       btn.addEventListener("click", () => setTab(btn.dataset.gotoTab));
@@ -1119,33 +1388,22 @@
     $("btnDockOpenMaster").addEventListener("click", () => openPluginModal("master"));
 
     // Dock quick DSP checkboxes
-    $("dockChkEq").addEventListener("change", (e) => { state.channels[state.selectedCh].eqOn = e.target.checked; renderMixerStrips(); });
-    $("dockChkDenoise").addEventListener("change", (e) => { state.channels[state.selectedCh].denoise = e.target.checked; });
-    $("dockChkGate").addEventListener("change", (e) => { state.channels[state.selectedCh].gate = e.target.checked; });
-    $("dockChkComp").addEventListener("change", (e) => { state.channels[state.selectedCh].compOn = e.target.checked; renderMixerStrips(); });
-    $("dockChkRider").addEventListener("change", (e) => { state.channels[state.selectedCh].riderOn = e.target.checked; });
+    $("dockChkEq").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.eqOn = e.target.checked; renderMixerStrips(); } });
+    $("dockChkDenoise").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.denoise = e.target.checked; renderMixerStrips(); } });
+    $("dockChkGate").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.gate = e.target.checked; renderMixerStrips(); } });
+    $("dockChkComp").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.compOn = e.target.checked; renderMixerStrips(); } });
+    $("dockChkRider").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.riderOn = e.target.checked; renderMixerStrips(); } });
     $("dockBtnKillFb").addEventListener("click", () => {
-      const ch = state.channels[state.selectedCh];
-      ch.bands[5].freq = 2840; ch.bands[5].gain = -12; ch.bands[5].q = 10;
-      toast(`Kill Feedback: вирізано 2.84 кГц на ${ch.name}`);
+      const c = getSelectedChannel();
+      if (!c) return;
+      c.bands[5].freq = 2840; c.bands[5].gain = -12; c.bands[5].q = 10;
+      toast(`Kill Feedback: вирізано 2.84 кГц на ${c.name}`);
     });
 
-    // Modal close handlers
     $("btnModalClose").addEventListener("click", closePluginModal);
-    $("pluginModalBackdrop").addEventListener("click", (e) => {
-      if (e.target === $("pluginModalBackdrop")) closePluginModal();
-    });
+    $("pluginModalBackdrop").addEventListener("click", (e) => { if (e.target === $("pluginModalBackdrop")) closePluginModal(); });
 
-    // Mixer Layer & Continuous Horizontal Wheel Scroll + Jump Pills
-    $("mixerLayerSelect").querySelectorAll(".seg-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        $("mixerLayerSelect").querySelectorAll(".seg-btn").forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
-        state.mixerLayer = b.dataset.layer;
-        renderMixerStrips();
-      });
-    });
-
+    // Smooth wheel-to-horizontal scroll on mixer strip deck
     const scroller = $("mixerStrips");
     scroller.addEventListener("wheel", (e) => {
       if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -1154,27 +1412,11 @@
       }
     }, { passive: false });
 
-    scroller.addEventListener("scroll", () => {
-      if (state.mixerLayer !== "channels") return;
-      const stripW = state.stripCfg.width === "compact" ? 86 : state.stripCfg.width === "wide" ? 130 : 106;
-      const firstIdx = Math.floor(scroller.scrollLeft / stripW);
-      const group = Math.min(3, Math.floor(firstIdx / 16)) * 16;
-      $("scrollJumps").querySelectorAll(".jump-btn").forEach((b) => {
-        b.classList.toggle("active", Number(b.dataset.jump) === group);
-      });
-    });
-
-    $("scrollJumps").querySelectorAll(".jump-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.jump);
-        const stripW = state.stripCfg.width === "compact" ? 86 : state.stripCfg.width === "wide" ? 130 : 106;
-        scroller.scrollTo({ left: idx * stripW, behavior: "smooth" });
-      });
-    });
-
-    // Master dock controls
+    // Master dock faders (with double-click -> 0 dB Unity)
     $("faderPgm").addEventListener("input", (e) => { state.pgmDb = Number(e.target.value); $("valPgm").textContent = `${state.pgmDb.toFixed(1)} dB`; });
+    $("faderPgm").addEventListener("dblclick", () => { state.pgmDb = 0; $("faderPgm").value = "0"; $("valPgm").textContent = "0.0 dB"; });
     $("faderClean").addEventListener("input", (e) => { state.cleanDb = Number(e.target.value); $("valClean").textContent = `${state.cleanDb.toFixed(1)} dB`; });
+    $("faderClean").addEventListener("dblclick", () => { state.cleanDb = 0; $("faderClean").value = "0"; $("valClean").textContent = "0.0 dB"; });
     $("btnPgmMute").addEventListener("click", () => {
       if (state.onAir) { toast("Заблоковано в ON AIR"); return; }
       state.pgmMute = !state.pgmMute; $("btnPgmMute").classList.toggle("mute-on", state.pgmMute);
@@ -1190,11 +1432,18 @@
     $("btnRecMain").addEventListener("click", toggleRecording);
 
     // Fullscreen DSP Inspector bindings
+    $("dspChannelSelect").addEventListener("change", (e) => {
+      state.selectedCh = Number(e.target.value);
+      syncDspInspector();
+      drawEqCanvas($("eqCanvas"));
+    });
+
     $("dspPresetSelect").querySelectorAll(".seg-btn").forEach((b) => {
       b.addEventListener("click", () => {
         $("dspPresetSelect").querySelectorAll(".seg-btn").forEach((x) => x.classList.remove("active"));
         b.classList.add("active");
-        const ch = state.channels[state.selectedCh];
+        const ch = getSelectedChannel();
+        if (!ch) return;
         const p = b.dataset.preset;
         if (p === "unity") { ch.eqOn = false; ch.compOn = false; ch.denoise = false; ch.gate = false; ch.deess = false; ch.riderOn = false; }
         else { ch.eqOn = true; ch.compOn = true; ch.denoise = p !== "music"; ch.riderOn = p === "host" || p === "guest"; }
@@ -1202,35 +1451,36 @@
       });
     });
 
-    $("chkEqOn").addEventListener("change", (e) => { state.channels[state.selectedCh].eqOn = e.target.checked; drawEqCanvas($("eqCanvas")); renderMixerStrips(); });
-    $("rngEqFreq").addEventListener("input", (e) => { state.channels[state.selectedCh].bands[state.selectedBand].freq = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); });
-    $("rngEqGain").addEventListener("input", (e) => { state.channels[state.selectedCh].bands[state.selectedBand].gain = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); });
-    $("rngEqQ").addEventListener("input", (e) => { state.channels[state.selectedCh].bands[state.selectedBand].q = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); });
-    $("chkEqDyn").addEventListener("change", (e) => { state.channels[state.selectedCh].bands[state.selectedBand].dyn = e.target.checked; });
-    $("rngEqDynRange").addEventListener("input", (e) => { state.channels[state.selectedCh].bands[state.selectedBand].dynRange = Number(e.target.value); });
+    $("chkEqOn").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) { c.eqOn = e.target.checked; drawEqCanvas($("eqCanvas")); renderMixerStrips(); } });
+    $("rngEqFreq").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.bands[state.selectedBand].freq = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); } });
+    $("rngEqGain").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.bands[state.selectedBand].gain = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); } });
+    $("rngEqQ").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.bands[state.selectedBand].q = Number(e.target.value); syncDspInspector(); drawEqCanvas($("eqCanvas")); } });
+    $("chkEqDyn").addEventListener("change", (e) => { const c = getSelectedChannel(); if (c) c.bands[state.selectedBand].dyn = e.target.checked; });
+    $("rngEqDynRange").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) c.bands[state.selectedBand].dynRange = Number(e.target.value); });
     $("btnKillFeedback").addEventListener("click", () => {
-      const b = state.channels[state.selectedCh].bands[5];
-      b.freq = 2840; b.gain = -12.0; b.q = 10.0; state.selectedBand = 5;
+      const c = getSelectedChannel();
+      if (!c) return;
+      c.bands[5].freq = 2840; c.bands[5].gain = -12.0; c.bands[5].q = 10.0; state.selectedBand = 5;
       syncDspInspector(); drawEqCanvas($("eqCanvas")); toast("Вирізано резонанс 2.84 кГц");
     });
-    $("btnAutoGain").addEventListener("click", () => { state.channels[state.selectedCh].trim = 6.5; syncDspInspector(); toast("Auto-Gain: Trim +6.5 дБ"); });
-    $("btnCopyDsp").addEventListener("click", () => { state.dspClipboard = JSON.parse(JSON.stringify(state.channels[state.selectedCh])); toast("DSP скопійовано"); });
+    $("btnAutoGain").addEventListener("click", () => { const c = getSelectedChannel(); if (c) { c.trim = 6.5; syncDspInspector(); toast("Auto-Gain: Trim +6.5 дБ"); } });
+    $("btnCopyDsp").addEventListener("click", () => { const c = getSelectedChannel(); if (c) { state.dspClipboard = JSON.parse(JSON.stringify(c)); toast("DSP скопійовано"); } });
     $("btnPasteDsp").addEventListener("click", () => {
-      if (!state.dspClipboard) return;
-      const dst = state.channels[state.selectedCh];
-      Object.assign(dst, JSON.parse(JSON.stringify(state.dspClipboard)), { id: dst.id, name: dst.name });
-      syncDspInspector(); drawEqCanvas($("eqCanvas")); toast("DSP вставлено");
+      const c = getSelectedChannel();
+      if (!c || !state.dspClipboard) return;
+      Object.assign(c, JSON.parse(JSON.stringify(state.dspClipboard)), { uid: c.uid, name: c.name });
+      syncDspInspector(); drawEqCanvas($("eqCanvas")); renderMixerStrips(); toast("DSP вставлено");
     });
 
-    $("rngTrim").addEventListener("input", (e) => { state.channels[state.selectedCh].trim = Number(e.target.value); syncDspInspector(); });
-    $("rngAlign").addEventListener("input", (e) => { state.channels[state.selectedCh].align = Number(e.target.value); syncDspInspector(); });
-    $("btnPolarity").addEventListener("click", () => { state.channels[state.selectedCh].polarity = !state.channels[state.selectedCh].polarity; syncDspInspector(); });
-    $("rngCompThr").addEventListener("input", (e) => { state.channels[state.selectedCh].compThr = Number(e.target.value); syncDspInspector(); });
-    $("rngCompRatio").addEventListener("input", (e) => { state.channels[state.selectedCh].compRatio = Number(e.target.value); syncDspInspector(); });
+    $("rngTrim").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.trim = Number(e.target.value); syncDspInspector(); } });
+    $("rngAlign").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.align = Number(e.target.value); syncDspInspector(); } });
+    $("btnPolarity").addEventListener("click", () => { const c = getSelectedChannel(); if (c) { c.polarity = !c.polarity; syncDspInspector(); } });
+    $("rngCompThr").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.compThr = Number(e.target.value); syncDspInspector(); } });
+    $("rngCompRatio").addEventListener("input", (e) => { const c = getSelectedChannel(); if (c) { c.compRatio = Number(e.target.value); syncDspInspector(); } });
 
-    bindSeg("eqSatSelect", (v) => { state.channels[state.selectedCh].sat = v; });
-    bindSeg("failoverSelect", (v) => { state.channels[state.selectedCh].failover = v; renderMixerStrips(); });
-    bindSeg("compModeSelect", (v) => { state.channels[state.selectedCh].compMode = v; });
+    bindSeg("eqSatSelect", (v) => { const c = getSelectedChannel(); if (c) c.sat = v; });
+    bindSeg("failoverSelect", (v) => { const c = getSelectedChannel(); if (c) { c.failover = v; renderMixerStrips(); } });
+    bindSeg("compModeSelect", (v) => { const c = getSelectedChannel(); if (c) { c.compMode = v; renderMixerStrips(); } });
     bindSeg("amxGroupSelect", (v) => { state.amxGroup = Number(v); });
 
     bindSeg("masterBusSelect", (v) => { state.masterBus = v; });
@@ -1250,7 +1500,6 @@
     bindSeg("sysRateSelect", (v) => { $("mixerSummaryChip").textContent = `${Number(v) / 1000} кГц · 24-bit · DSP 11.4% · 0 XRUN`; });
     bindSeg("sysClockSelect", () => {});
 
-    // Global keyboard shortcuts (Esc to close modal/menu, Cmd/Ctrl +/-/0 for scale)
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { closePluginModal(); closeAllPopovers(); }
       if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) { e.preventDefault(); setUiScale(state.uiScale + 0.05); }
