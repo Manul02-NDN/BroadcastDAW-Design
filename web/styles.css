@@ -2050,3 +2050,194 @@ html[data-theme="light"] .v-fader::-webkit-slider-thumb {
     max-height: 92vh;
   }
 }
+
+
+/* ==================== DRAGGABLE GRID SPLITTERS (HORIZONTAL & VERTICAL) ==================== */
+.console-grid {
+  --col-split: 58%;
+  --row-split: 52%;
+}
+
+.console-grid.layout-2col {
+  grid-template-columns: var(--col-split) 8px 1fr;
+  grid-template-rows: 1fr;
+  gap: 0;
+}
+
+.console-grid.layout-2row {
+  grid-template-columns: 1fr;
+  grid-template-rows: var(--row-split) 8px 1fr;
+  gap: 0;
+}
+
+.console-grid.layout-1plus2 {
+  grid-template-columns: var(--col-split) 8px 1fr;
+  grid-template-rows: var(--row-split) 8px 1fr;
+  gap: 0;
+}
+
+.console-grid.layout-1plus2 .grid-pane[data-pane-idx="0"] {
+  grid-column: 1;
+  grid-row: 1 / 4;
+}
+
+.console-grid.layout-1plus2 .grid-pane[data-pane-idx="1"] {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.console-grid.layout-1plus2 .grid-pane[data-pane-idx="2"] {
+  grid-column: 3;
+  grid-row: 3;
+}
+
+.console-grid.layout-2x2 {
+  grid-template-columns: var(--col-split) 8px 1fr;
+  grid-template-rows: var(--row-split) 8px 1fr;
+  gap: 0;
+}
+
+.console-grid.layout-2x2 .grid-pane[data-pane-idx="0"] { grid-column: 1; grid-row: 1; }
+.console-grid.layout-2x2 .grid-pane[data-pane-idx="1"] { grid-column: 3; grid-row: 1; }
+.console-grid.layout-2x2 .grid-pane[data-pane-idx="2"] { grid-column: 1; grid-row: 3; }
+.console-grid.layout-2x2 .grid-pane[data-pane-idx="3"] { grid-column: 3; grid-row: 3; }
+
+.grid-splitter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  touch-action: none;
+}
+
+.grid-splitter::after {
+  content: "";
+  background: var(--border);
+  border-radius: 99px;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.grid-splitter.split-v {
+  cursor: col-resize;
+  grid-column: 2;
+  grid-row: 1 / -1;
+}
+
+.grid-splitter.split-v::after {
+  width: 3px;
+  height: 38px;
+}
+
+.grid-splitter.split-h {
+  cursor: row-resize;
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.console-grid.layout-1plus2 .grid-splitter.split-h {
+  grid-column: 3;
+}
+
+.grid-splitter.split-h::after {
+  height: 3px;
+  width: 38px;
+}
+
+.grid-splitter:hover::after,
+.grid-splitter.active::after {
+  background: var(--accent-blue);
+  transform: scale(1.25);
+}
+
+/* ==================== UI LOCK BUTTON & LOCKED STATE ==================== */
+.lock-btn.locked {
+  background: var(--accent-amber-bg);
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
+.app-shell.ui-locked .drag-grip,
+.app-shell.ui-locked .strip-del-btn {
+  display: none !important;
+}
+
+.app-shell.ui-locked .ch-strip {
+  cursor: default !important;
+}
+
+.app-shell.ui-locked .grid-splitter {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.app-shell.ui-locked .grid-splitter:hover::after {
+  background: var(--border);
+  transform: none;
+}
+
+/* ==================== TOP-OF-CHANNEL RECORDING BUTTON (IDLE / ARMED READY / LIVE REC) ==================== */
+.ch-rec-btn {
+  width: 100%;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ch-rec-btn:hover {
+  border-color: var(--accent-red);
+  color: var(--text-primary);
+}
+
+.ch-rec-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+/* Стан 1: Готовність до запису (Armed / Ready) */
+.ch-rec-btn.armed {
+  background: var(--accent-red-bg);
+  border-color: rgba(242, 95, 92, 0.7);
+  color: var(--accent-red);
+}
+
+.ch-rec-btn.armed .ch-rec-dot {
+  background: var(--accent-red);
+  box-shadow: 0 0 6px var(--accent-red);
+}
+
+/* Стан 2: Безпосередньо йде запис (Live Recording) */
+@keyframes recLivePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.ch-rec-btn.recording {
+  background: var(--accent-red);
+  border-color: var(--accent-red);
+  color: #FFFFFF;
+  box-shadow: 0 0 10px rgba(242, 95, 92, 0.4);
+}
+
+.ch-rec-btn.recording .ch-rec-dot {
+  background: #FFFFFF;
+  animation: recLivePulse 1s ease-in-out infinite;
+}
+
+@media (max-width: 960px) {
+  .grid-splitter { display: none; }
+}

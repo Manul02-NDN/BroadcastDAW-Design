@@ -93,6 +93,9 @@
   const state = {
     theme: "dark",
     uiScale: 1.0,
+    uiLocked: false,
+    colSplit: 58,
+    rowSplit: 52,
     tab: "mixer",
     gridLayout: "1", // "1" | "2col" | "1plus2" | "2x2" | "2row"
     selectedCh: 0,
@@ -372,7 +375,7 @@
   function buildChannelStrip(ch, idx) {
     const strip = document.createElement("div");
     strip.className = `ch-strip width-${state.stripCfg.width}` + (state.selectedCh === idx ? " selected" : "");
-    strip.draggable = true;
+    strip.draggable = !state.uiLocked;
 
     const cleanActive = ch.denoise || ch.gate || ch.deess || ch.dehum;
     const compLabel = ch.compMode === "opto" ? "Opto" : "VCA";
@@ -382,6 +385,12 @@
     const aux = state.auxes[ch.auxIdx];
     const ret = state.returns[ch.retIdx];
     const mgMuted = !!state.muteGroups[ch.mgIdx];
+
+    const recCls = ch.arm ? (state.recording ? "recording" : "armed") : "";
+    const recTxt = ch.arm ? (state.recording ? "ЗАПИС" : "ГОТОВИЙ") : "REC";
+    const topRecHtml = state.stripCfg.arm
+      ? `<button class="ch-rec-btn ${recCls}" data-act="arm" title="${ch.arm ? (state.recording ? "Іде запис каналу" : "Канал готовий до запису (Armed)") : "Увімкнути готовність до запису"}"><span class="ch-rec-dot"></span><span>${recTxt}</span></button>`
+      : "";
 
     const trimHtml = state.stripCfg.trim
       ? `<div class="ch-trim-row"><span>Tr</span><input type="range" class="ch-trim-in" min="-24" max="36" step="1" value="${ch.trim}" /></div>`
@@ -429,10 +438,6 @@
     const grHtml = state.stripCfg.gr
       ? `<div class="ch-gr-bar"><div class="ch-gr-fill"></div></div>`
       : "";
-    const actionsCols = state.stripCfg.arm ? "repeat(3, 1fr)" : "1fr 1fr";
-    const armBtnHtml = state.stripCfg.arm
-      ? `<button class="tiny-btn ${ch.arm ? "arm-on" : ""}" data-act="arm">R</button>`
-      : "";
 
     strip.innerHTML = `
       <div class="ch-top">
@@ -440,6 +445,7 @@
           <span class="mono"><span class="drag-grip" title="Перетягни у будь-яке вікно сітки">⠿</span>${String(idx + 1).padStart(2, "0")}</span>
           <button class="strip-del-btn" data-act="del" title="Прибрати канал">×</button>
         </div>
+        ${topRecHtml}
         <div class="ch-name" title="Подвійний клік — відкрити DSP">${ch.name}</div>
         ${trimHtml}
         ${routingHtml}
@@ -458,16 +464,15 @@
         <span class="ch-db-val">${formatFaderDb(ch.fader)}</span>
         <span class="ch-peak-val" title="Піковий рівень (dBFS)">-18.0</span>
       </div>
-      <div class="ch-actions" style="grid-template-columns:${actionsCols}">
+      <div class="ch-actions" style="grid-template-columns:1fr 1fr">
         <button class="tiny-btn ${ch.mute || mgMuted ? "mute-on" : ""}" data-act="mute">M</button>
         <button class="tiny-btn ${ch.pfl ? "cue-on" : ""}" data-act="pfl">PFL</button>
-        ${armBtnHtml}
       </div>
     `;
 
-    // Drag start/end (block drag when interacting with sliders)
+    // Drag start/end (blocked when UI is locked or interacting with sliders)
     strip.addEventListener("dragstart", (e) => {
-      if (e.target && e.target.tagName === "INPUT") { e.preventDefault(); return; }
+      if (state.uiLocked || (e.target && e.target.tagName === "INPUT")) { e.preventDefault(); return; }
       draggedStripRef = { kind: "channel", uid: ch.uid };
       strip.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
@@ -538,7 +543,7 @@
     bindBtn('[data-act="clean"]', () => { ch.clean = !ch.clean; renderConsoleGrid(); });
     bindBtn('[data-act="mute"]', () => { ch.mute = !ch.mute; renderConsoleGrid(); });
     bindBtn('[data-act="pfl"]', () => { ch.pfl = !ch.pfl; syncCuePill(); renderConsoleGrid(); });
-    bindBtn('[data-act="arm"]', () => { ch.arm = !ch.arm; renderConsoleGrid(); });
+    bindBtn('[data-act="arm"]', () => { ch.arm = !ch.arm; syncRecordingIndicators(); renderConsoleGrid(); });
 
     const fader = strip.querySelector(".v-fader");
     const dbEl = strip.querySelector(".ch-db-val");
@@ -559,7 +564,7 @@
   function buildBusStrip(bus, arr, idx) {
     const strip = document.createElement("div");
     strip.className = `ch-strip type-${bus.type} width-${state.stripCfg.width}`;
-    strip.draggable = true;
+    strip.draggable = !state.uiLocked;
 
     const tagMap = { stem: "BUS", dca: "DCA", vca: "VCA", aux: "AUX", return: "RET", mixminus: "N-1" };
     const extraHtml =
@@ -600,7 +605,7 @@
     `;
 
     strip.addEventListener("dragstart", (e) => {
-      if (e.target && e.target.tagName === "INPUT") { e.preventDefault(); return; }
+      if (state.uiLocked || (e.target && e.target.tagName === "INPUT")) { e.preventDefault(); return; }
       draggedStripRef = { kind: "bus", uid: bus.uid };
       strip.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
@@ -652,11 +657,61 @@
     const prevScrolls = Array.from(grid.querySelectorAll(".pane-strips")).map((el) => el.scrollLeft);
 
     grid.className = `console-grid layout-${state.gridLayout}`;
+    grid.style.setProperty("--col-split", `${state.colSplit}%`);
+    grid.style.setProperty("--row-split", `${state.rowSplit}%`);
     grid.innerHTML = "";
     stripDomByKey.clear();
     meterCanvases.clear();
     peakReadouts.clear();
     grBars.clear();
+
+    const makeSplitter = (axis) => {
+      const sp = document.createElement("div");
+      sp.className = `grid-splitter ${axis === "col" ? "split-v" : "split-h"}`;
+      sp.title = axis === "col" ? "Перетягни вліво/вправо (подвійний клік — скинути)" : "Перетягни вверх/вниз (подвійний клік — скинути)";
+      sp.addEventListener("dblclick", () => {
+        if (state.uiLocked) return;
+        if (axis === "col") state.colSplit = state.gridLayout === "1plus2" ? 58 : 50;
+        else state.rowSplit = 52;
+        grid.style.setProperty("--col-split", `${state.colSplit}%`);
+        grid.style.setProperty("--row-split", `${state.rowSplit}%`);
+      });
+      sp.addEventListener("pointerdown", (e) => {
+        if (state.uiLocked) { toast("Інтерфейс заблоковано (Замок UI)"); return; }
+        e.preventDefault();
+        sp.classList.add("active");
+        sp.setPointerCapture(e.pointerId);
+        const rect = grid.getBoundingClientRect();
+        const onMove = (ev) => {
+          if (axis === "col") {
+            const pct = Math.min(78, Math.max(22, ((ev.clientX - rect.left) / rect.width) * 100));
+            state.colSplit = Math.round(pct * 10) / 10;
+            grid.style.setProperty("--col-split", `${state.colSplit}%`);
+          } else {
+            const pct = Math.min(78, Math.max(22, ((ev.clientY - rect.top) / rect.height) * 100));
+            state.rowSplit = Math.round(pct * 10) / 10;
+            grid.style.setProperty("--row-split", `${state.rowSplit}%`);
+          }
+        };
+        const onUp = () => {
+          sp.classList.remove("active");
+          sp.removeEventListener("pointermove", onMove);
+          sp.removeEventListener("pointerup", onUp);
+          sp.removeEventListener("pointercancel", onUp);
+        };
+        sp.addEventListener("pointermove", onMove);
+        sp.addEventListener("pointerup", onUp);
+        sp.addEventListener("pointercancel", onUp);
+      });
+      return sp;
+    };
+
+    if (state.gridLayout === "2col" || state.gridLayout === "1plus2" || state.gridLayout === "2x2") {
+      grid.appendChild(makeSplitter("col"));
+    }
+    if (state.gridLayout === "2row" || state.gridLayout === "1plus2" || state.gridLayout === "2x2") {
+      grid.appendChild(makeSplitter("row"));
+    }
 
     const paneTitles = [
       nPanes === 1 ? "Головна консоль (перетягування доступне в сітці 1|1, 1+2, 2×2)" : "Вікно 1 · Основна секція",
@@ -687,7 +742,7 @@
 
       // Drag & Drop target
       paneEl.addEventListener("dragover", (e) => {
-        if (!draggedStripRef) return;
+        if (state.uiLocked || !draggedStripRef) return;
         e.preventDefault();
         paneEl.classList.add("drag-over");
       });
@@ -695,6 +750,7 @@
       paneEl.addEventListener("drop", (e) => {
         e.preventDefault();
         paneEl.classList.remove("drag-over");
+        if (state.uiLocked) return;
         const item = findStripItem(draggedStripRef);
         if (item && item.pane !== p) {
           item.pane = p;
@@ -1270,13 +1326,20 @@
     });
   }
 
+  function syncRecordingIndicators() {
+    const armedCnt = state.channels.filter((c) => c.arm).length;
+    $("recDotSmall").classList.toggle("recording", state.recording);
+    $("recQuickLabel").textContent = state.recording ? `Запис (${armedCnt})…` : `Запис (${armedCnt})`;
+    $("btnRecMain").textContent = state.recording ? "Зупинити запис" : `Почати запис (${armedCnt} кан.)`;
+    $("navRecBadge").textContent = state.recording ? "REC" : "RF64";
+  }
+
   function toggleRecording() {
     state.recording = !state.recording;
-    $("recDotSmall").classList.toggle("recording", state.recording);
-    $("recQuickLabel").textContent = state.recording ? "Йде запис…" : "Запис";
-    $("btnRecMain").textContent = state.recording ? "Зупинити запис" : "Почати запис";
-    $("navRecBadge").textContent = state.recording ? "REC" : "RF64";
-    toast(state.recording ? "Запис RF64 Poly-WAV + Pre-Roll 15 с розпочато" : "Запис збережено на диск");
+    syncRecordingIndicators();
+    renderConsoleGrid();
+    const armedCnt = state.channels.filter((c) => c.arm).length;
+    toast(state.recording ? `Йде запис RF64 Poly-WAV (${armedCnt} доріжок + Pre-Roll 15 с)` : "Запис завершено і збережено на диск");
   }
 
   function closeAllPopovers() {
@@ -1322,12 +1385,26 @@
     // Grid layout switcher (1, 1|1, 1+2, 2x2, Top/Bottom)
     $("gridLayoutSelect").querySelectorAll(".seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (state.uiLocked) { toast("Інтерфейс заблоковано (Замок UI)"); return; }
         $("gridLayoutSelect").querySelectorAll(".seg-btn").forEach((x) => x.classList.remove("active"));
         btn.classList.add("active");
         state.gridLayout = btn.dataset.grid;
+        state.colSplit = state.gridLayout === "1plus2" ? 58 : 50;
+        state.rowSplit = 52;
         renderConsoleGrid();
-        toast(`Сітка консолі: ${btn.textContent} (перетягуй фейдери за ⠿ між вікнами)`);
+        toast(`Сітка консолі: ${btn.textContent} (перетягуй роздільники та фейдери)`);
       });
+    });
+
+    // UI Lock toggle
+    $("btnUiLock").addEventListener("click", () => {
+      state.uiLocked = !state.uiLocked;
+      $("appShell").classList.toggle("ui-locked", state.uiLocked);
+      $("btnUiLock").classList.toggle("locked", state.uiLocked);
+      $("uiLockIcon").textContent = state.uiLocked ? "🔒" : "🔓";
+      $("uiLockLabel").textContent = state.uiLocked ? "UI Заблоковано" : "Замок UI";
+      renderConsoleGrid();
+      toast(state.uiLocked ? "Зміну інтерфейсу заблоковано (перетягування та сітка захищені)" : "Редагування інтерфейсу розблоковано");
     });
 
     // Mute Groups bar
@@ -1348,6 +1425,7 @@
     // "+ Додати" menu
     $("btnAddStripMenu").addEventListener("click", (e) => {
       e.stopPropagation();
+      if (state.uiLocked) { toast("Інтерфейс заблоковано (Замок UI)"); return; }
       const wasHidden = $("addStripMenu").classList.contains("hidden");
       closeAllPopovers();
       if (wasHidden) $("addStripMenu").classList.remove("hidden");
@@ -1547,6 +1625,7 @@
     if (!Number.isNaN(savedScale)) setUiScale(savedScale, true);
   } catch (_) {}
   initDspChannelDropdown();
+  syncRecordingIndicators();
   renderConsoleGrid();
   renderAutomixAndFx();
   applyModularLayout();

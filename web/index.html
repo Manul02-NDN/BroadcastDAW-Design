@@ -159,13 +159,19 @@
               </div>
 
               <!-- Розбивка головної сторінки на сітку вікон (Grid Layouts) -->
-              <div class="seg-track small" id="gridLayoutSelect" title="Розбивка головної сторінки на сітку вікон (перетягуй фейдери між вікнами!)">
+              <div class="seg-track small" id="gridLayoutSelect" title="Розбивка головної сторінки на сітку вікон (перетягуй роздільники та фейдери)">
                 <button class="seg-btn active" data-grid="1">1 Вікно</button>
                 <button class="seg-btn" data-grid="2col">1 | 1</button>
                 <button class="seg-btn" data-grid="1plus2">1 + 2</button>
                 <button class="seg-btn" data-grid="2x2">2 × 2</button>
                 <button class="seg-btn" data-grid="2row">Верх/Низ</button>
               </div>
+
+              <!-- Блокування зміни інтерфейсу (забороняє перетягування каналів, роздільників та видалення) -->
+              <button class="secondary-btn lock-btn" id="btnUiLock" title="Заблокувати зміни інтерфейсу (перетягування каналів та зміну сітки)">
+                <span id="uiLockIcon">🔓</span>
+                <span id="uiLockLabel">Замок UI</span>
+              </button>
 
               <!-- Кнопка налаштування панелей та елементів керування -->
               <div class="menu-anchor">
