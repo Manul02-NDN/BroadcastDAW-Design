@@ -24,6 +24,17 @@
     { freq: 16000, gain: 0.0, q: 0.7, dyn: false, dynRange: -3 },
   ];
 
+  const PLUGIN_CATALOG = [
+    { id: "eq", label: "8-Band EQ", modal: "dsp" },
+    { id: "clean", label: "Clean / Gate", modal: "clean" },
+    { id: "comp", label: "Comp", modal: "comp" },
+    { id: "rider", label: "Speech Rider", modal: "comp" },
+    { id: "dehum", label: "De-Hum 50Hz", modal: "clean" },
+    { id: "deess", label: "De-Esser", modal: "clean" },
+    { id: "limiter", label: "Peak Limiter", modal: "comp" },
+    { id: "align", label: "Align Delay", modal: "dsp" },
+  ];
+
   let nextChannelUid = 1;
   function makeChannel(i, customName) {
     const uid = nextChannelUid++;
@@ -38,15 +49,15 @@
       arm: i < 16,
       pgm: true,
       clean: i >= 6,
-      // Real broadcast routing assignments
+      // Real broadcast routing assignments (supports dynamic adding/removing)
       stemIdx: i < 6 ? 0 : i < 13 ? 1 : i < 18 ? 2 : 3,
       dcaIdx: i < 8 ? 0 : 1,
       vcaIdx: i < 6 ? 0 : 1,
       mgIdx: i < 2 ? 0 : i < 6 ? 2 : i < 18 ? 1 : 3,
-      auxIdx: i < 2 ? 0 : i < 6 ? 1 : 2,
-      auxDb: i < 6 ? -6 : -10,
-      retIdx: i < 8 ? 0 : i < 14 ? 1 : 2,
-      retDb: i < 8 ? -8 : -12,
+      auxSends: [{ idx: i < 2 ? 0 : i < 6 ? 1 : 2, db: i < 6 ? -6 : -10 }],
+      retSends: [{ idx: i < 8 ? 0 : i < 14 ? 1 : 2, db: i < 8 ? -8 : -12 }],
+      plugins: i < 6 ? ["eq", "clean", "comp", "rider"] : ["eq", "clean", "comp"],
+      pluginBypass: {},
       level: 0,
       peak: 0,
       clipped: false,
@@ -374,18 +385,142 @@
     </div>
   `;
 
+  function isPluginActive(ch, pid) {
+    if (pid === "eq") return ch.eqOn;
+    if (pid === "clean") return ch.denoise || ch.gate || ch.deess || ch.dehum;
+    if (pid === "comp") return ch.compOn;
+    if (pid === "rider") return ch.riderOn;
+    if (pid === "dehum") return ch.dehum;
+    if (pid === "deess") return ch.deess;
+    return !ch.pluginBypass[pid];
+  }
+
+  function togglePluginActive(ch, pid) {
+    if (pid === "eq") ch.eqOn = !ch.eqOn;
+    else if (pid === "comp") ch.compOn = !ch.compOn;
+    else if (pid === "rider") ch.riderOn = !ch.riderOn;
+    else if (pid === "dehum") ch.dehum = !ch.dehum;
+    else if (pid === "deess") ch.deess = !ch.deess;
+    else if (pid === "clean") {
+      const n = !(ch.denoise || ch.gate || ch.deess || ch.dehum);
+      ch.denoise = n; ch.gate = n; ch.deess = n;
+    } else {
+      ch.pluginBypass[pid] = !ch.pluginBypass[pid];
+    }
+  }
+
+  function openTrackAddPopover(anchorEl, ch, cat) {
+    if (state.uiLocked) { toast("Інтерфейс заблоковано (Замок UI)"); return; }
+    closeAllPopovers();
+    const pop = $("trackAddPopover");
+    pop.innerHTML = "";
+
+    const addSection = (title) => {
+      const d = document.createElement("div");
+      d.className = "pm-section-lbl";
+      d.textContent = title;
+      pop.appendChild(d);
+    };
+    const addSep = () => {
+      const d = document.createElement("div");
+      d.className = "pm-sep";
+      pop.appendChild(d);
+    };
+    const addItem = (label, selected, onClick) => {
+      const b = document.createElement("button");
+      b.className = "pm-item" + (selected ? " is-selected" : "");
+      b.textContent = (selected ? "✓ " : "") + label;
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        onClick();
+        closeAllPopovers();
+        syncStripFilterChips();
+        renderConsoleGrid();
+        syncDockedDspAndFx();
+      });
+      pop.appendChild(b);
+    };
+
+    if (cat === "groups") {
+      addSection("Призначити Bus / Стем");
+      state.stems.forEach((s, idx) => addItem(s.name, ch.stemIdx === idx, () => { ch.stemIdx = ch.stemIdx === idx ? -1 : idx; }));
+      addItem("+ Створити новий Bus", false, () => {
+        const b = makeBus("stem", `Bus · Стем ${state.stems.length + 1}`, 1);
+        state.stems.push(b); ch.stemIdx = state.stems.length - 1; state.showTypes.stems = true;
+      });
+      addSep();
+      addSection("DCA група");
+      state.dcas.forEach((d, idx) => addItem(d.name, ch.dcaIdx === idx, () => { ch.dcaIdx = ch.dcaIdx === idx ? -1 : idx; }));
+      addSep();
+      addSection("VCA група");
+      state.vcas.forEach((v, idx) => addItem(v.name, ch.vcaIdx === idx, () => { ch.vcaIdx = ch.vcaIdx === idx ? -1 : idx; }));
+      addSep();
+      addSection("М'ют-група (MG)");
+      ["MG 1 · Голоси", "MG 2 · Гурт", "MG 3 · Гості", "MG 4 · FX"].forEach((lbl, idx) => {
+        addItem(lbl, ch.mgIdx === idx, () => { ch.mgIdx = ch.mgIdx === idx ? -1 : idx; });
+      });
+    } else if (cat === "sends") {
+      addSection("Додати / прибрати Aux посил");
+      state.auxes.forEach((a, idx) => {
+        const exists = ch.auxSends.some((s) => s.idx === idx);
+        addItem(a.name, exists, () => {
+          if (exists) ch.auxSends = ch.auxSends.filter((s) => s.idx !== idx);
+          else ch.auxSends.push({ idx, db: -6 });
+        });
+      });
+      addItem("+ Створити новий Aux", false, () => {
+        const b = makeBus("aux", `Aux ${state.auxes.length + 1}`, 2);
+        state.auxes.push(b); ch.auxSends.push({ idx: state.auxes.length - 1, db: -6 }); state.showTypes.aux = true;
+      });
+      addSep();
+      addSection("Додати / прибрати FX Send Return");
+      state.returns.forEach((r, idx) => {
+        const exists = ch.retSends.some((s) => s.idx === idx);
+        addItem(r.name, exists, () => {
+          if (exists) ch.retSends = ch.retSends.filter((s) => s.idx !== idx);
+          else ch.retSends.push({ idx, db: -8 });
+        });
+      });
+      addItem("+ Створити новий FX Return", false, () => {
+        const b = makeBus("return", `Ret ${state.returns.length + 1} · FX`, 2);
+        state.returns.push(b); ch.retSends.push({ idx: state.returns.length - 1, db: -8 }); state.showTypes.returns = true;
+      });
+    } else if (cat === "plugins") {
+      addSection("Додати плагін на доріжку");
+      PLUGIN_CATALOG.forEach((p) => {
+        const has = ch.plugins.includes(p.id);
+        addItem(p.label, has, () => {
+          if (has) ch.plugins = ch.plugins.filter((x) => x !== p.id);
+          else {
+            ch.plugins.push(p.id);
+            if (p.id === "eq") ch.eqOn = true;
+            if (p.id === "comp") ch.compOn = true;
+            if (p.id === "rider") ch.riderOn = true;
+            if (p.id === "dehum") ch.dehum = true;
+            if (p.id === "deess") ch.deess = true;
+          }
+        });
+      });
+    }
+
+    pop.classList.remove("hidden");
+    const rect = anchorEl.getBoundingClientRect();
+    const scale = state.uiScale || 1;
+    const x = Math.min((window.innerWidth / scale) - 235, Math.max(8, rect.left / scale));
+    const y = Math.min((window.innerHeight / scale) - 330, Math.max(8, (rect.bottom / scale) + 4));
+    pop.style.left = `${x}px`;
+    pop.style.top = `${y}px`;
+  }
+
   function buildChannelStrip(ch, idx) {
     const strip = document.createElement("div");
     strip.className = `ch-strip width-${state.stripCfg.width}` + (state.selectedCh === idx ? " selected" : "");
 
-    const cleanActive = ch.denoise || ch.gate || ch.deess || ch.dehum;
     const compLabel = ch.compMode === "opto" ? "Opto" : "VCA";
-    const stem = state.stems[ch.stemIdx];
-    const dca = state.dcas[ch.dcaIdx];
-    const vca = state.vcas[ch.vcaIdx];
-    const aux = state.auxes[ch.auxIdx];
-    const ret = state.returns[ch.retIdx];
-    const mgMuted = !!state.muteGroups[ch.mgIdx];
+    const stem = ch.stemIdx >= 0 ? state.stems[ch.stemIdx] : null;
+    const dca = ch.dcaIdx >= 0 ? state.dcas[ch.dcaIdx] : null;
+    const vca = ch.vcaIdx >= 0 ? state.vcas[ch.vcaIdx] : null;
+    const mgMuted = ch.mgIdx >= 0 && !!state.muteGroups[ch.mgIdx];
 
     const recCls = ch.arm ? (state.recording ? "recording" : "armed") : "";
     const recTxt = ch.arm ? (state.recording ? "ЗАПИС" : "ГОТОВИЙ") : "REC";
@@ -397,7 +532,7 @@
       ? `<div class="ch-cat-section"><span class="ch-cat-lbl">Вхід</span><div class="ch-trim-row"><span>Tr</span><input type="range" class="ch-trim-in" min="-24" max="36" step="1" value="${ch.trim}" /></div></div>`
       : "";
 
-    // Категорія: Шини та Групи (рівний стовпчик шириною 100%)
+    // Категорія: Шини та Групи + кнопка "+"
     let groupsSectionHtml = "";
     if (state.stripCfg.routing || state.stripCfg.sends) {
       const pgmRow = state.stripCfg.routing
@@ -408,45 +543,57 @@
         : "";
       const grpRows = state.stripCfg.sends
         ? `${stem ? `<button class="ch-full-btn t-bus" data-jump-bus="${stem.uid}" title="Перейти до ${stem.name}"><span>${stem.name.replace("Bus · ", "Bus: ")}</span><span class="btn-val">↗</span></button>` : ""}
-           <div class="ch-grid-2">
+           ${(dca || vca) ? `<div class="ch-grid-2">
              ${dca ? `<button class="ch-full-btn center t-dca" data-jump-dca="${dca.uid}" title="Перейти до ${dca.name}">DCA ${ch.dcaIdx + 1}</button>` : `<span></span>`}
              ${vca ? `<button class="ch-full-btn center t-vca" data-jump-vca="${vca.uid}" title="Перейти до ${vca.name}">VCA ${ch.vcaIdx + 1}</button>` : `<span></span>`}
-           </div>
-           <button class="ch-full-btn center t-mg ${mgMuted ? "mg-active" : ""}" data-toggle-mg="${ch.mgIdx}" title="М'ют-група MG ${ch.mgIdx + 1}">MG ${ch.mgIdx + 1}${mgMuted ? " · MUTE" : ""}</button>`
+           </div>` : ""}
+           ${ch.mgIdx >= 0 ? `<button class="ch-full-btn center t-mg ${mgMuted ? "mg-active" : ""}" data-toggle-mg="${ch.mgIdx}" title="М'ют-група MG ${ch.mgIdx + 1}">MG ${ch.mgIdx + 1}${mgMuted ? " · MUTE" : ""}</button>` : ""}
+           <button class="ch-add-btn" data-cat-add="groups" title="Додати або змінити Bus / DCA / VCA / MG">+</button>`
         : "";
       groupsSectionHtml = `<div class="ch-cat-section"><span class="ch-cat-lbl">Шини та групи</span>${pgmRow}${grpRows}</div>`;
     }
 
-    // Категорія: Сенди та Ретерни (рівний стовпчик шириною 100%)
+    // Категорія: Сенди та Ретерни (динамічний список + кнопка "+")
+    const auxRowsHtml = ch.auxSends.map((s) => {
+      const aux = state.auxes[s.idx];
+      if (!aux) return "";
+      return `<div class="ch-row-wrap"><button class="ch-full-btn t-aux" data-jump-aux="${aux.uid}" title="Перейти до ${aux.name}"><span>Aux ${s.idx + 1}</span><span class="btn-val">${s.db} dB</span></button><button class="slot-rm-btn" data-rm-aux="${s.idx}" title="Прибрати посил">×</button></div>`;
+    }).join("");
+    const retRowsHtml = ch.retSends.map((s) => {
+      const ret = state.returns[s.idx];
+      if (!ret) return "";
+      return `<div class="ch-row-wrap"><button class="ch-full-btn t-ret" data-jump-ret="${ret.uid}" title="Перейти до ${ret.name}"><span>${ret.name.replace("Ret ", "R").replace(" · ", " ")}</span><span class="btn-val">${s.db}</span></button><button class="slot-rm-btn" data-rm-ret="${s.idx}" title="Прибрати ретерн">×</button></div>`;
+    }).join("");
+
     const sendsSectionHtml = state.stripCfg.sends
       ? `<div class="ch-cat-section">
            <span class="ch-cat-lbl">Сенди / Ретерни</span>
-           ${aux ? `<button class="ch-full-btn t-aux" data-jump-aux="${aux.uid}" title="Посил у ${aux.name}"><span>Aux ${ch.auxIdx + 1}</span><span class="btn-val">${ch.auxDb} dB</span></button>` : ""}
-           ${ret ? `<button class="ch-full-btn t-ret" data-jump-ret="${ret.uid}" title="Send Return → ${ret.name}"><span>${ret.name.replace("Ret ", "R").replace(" · ", " ")}</span><span class="btn-val">${ch.retDb}</span></button>` : ""}
+           ${auxRowsHtml}
+           ${retRowsHtml}
+           <button class="ch-add-btn" data-cat-add="sends" title="Додати Aux посил або FX Send Return">+</button>
          </div>`
       : "";
 
-    // Категорія: Плагіни (рівний стовпчик шириною 100%)
+    // Категорія: Плагіни (динамічний список + кнопка "+")
+    const pluginSlotsHtml = ch.plugins.map((pid) => {
+      const meta = PLUGIN_CATALOG.find((p) => p.id === pid) || { id: pid, label: pid, modal: "dsp" };
+      const label = pid === "comp" ? `${compLabel} Comp` : meta.label;
+      const active = isPluginActive(ch, pid);
+      return `<div class="plugin-slot ${active ? "active" : ""}">
+        <button class="plugin-pwr" data-pwr="${pid}" title="Вкл / Викл ${label}"></button>
+        <button class="plugin-open" data-open="${meta.modal}">${label}</button>
+        <button class="slot-rm-btn" data-rm-plug="${pid}" title="Прибрати плагін">×</button>
+      </div>`;
+    }).join("");
+
     const grHtml = state.stripCfg.gr
       ? `<div class="ch-gr-bar"><div class="ch-gr-fill"></div></div>`
       : "";
     const pluginsSectionHtml = state.stripCfg.plugins
       ? `<div class="ch-cat-section">
            <span class="ch-cat-lbl">Плагіни</span>
-           <div class="plugin-rack">
-             <div class="plugin-slot ${ch.eqOn ? "active" : ""}">
-               <button class="plugin-pwr" data-pwr="eq" title="Вкл / Викл 8-Band EQ"></button>
-               <button class="plugin-open" data-open="dsp">8-Band EQ</button>
-             </div>
-             <div class="plugin-slot ${cleanActive ? "active" : ""}">
-               <button class="plugin-pwr" data-pwr="clean" title="Вкл / Викл Чистку"></button>
-               <button class="plugin-open" data-open="clean">Clean / Gate</button>
-             </div>
-             <div class="plugin-slot ${ch.compOn ? "active" : ""}">
-               <button class="plugin-pwr" data-pwr="comp" title="Вкл / Викл Компресор"></button>
-               <button class="plugin-open" data-open="comp">${compLabel} Comp</button>
-             </div>
-           </div>
+           <div class="plugin-rack">${pluginSlotsHtml}</div>
+           <button class="ch-add-btn" data-cat-add="plugins" title="Додати плагін на доріжку">+</button>
            ${grHtml}
          </div>`
       : (grHtml ? `<div class="ch-cat-section">${grHtml}</div>` : "");
@@ -522,30 +669,60 @@
     });
 
     // Clickable route badges -> Jump directly to Bus / DCA / VCA / Aux / Return or toggle MG!
-    const bindJump = (attr, typeKey, showProp) => {
-      const b = strip.querySelector(`[${attr}]`);
-      if (b) b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        jumpToStrip(typeKey, showProp, Number(b.getAttribute(attr)));
+    const bindJumpAll = (attr, typeKey, showProp) => {
+      strip.querySelectorAll(`[${attr}]`).forEach((b) => {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          jumpToStrip(typeKey, showProp, Number(b.getAttribute(attr)));
+        });
       });
     };
-    bindJump("data-jump-bus", "bus", "stems");
-    bindJump("data-jump-dca", "bus", "dca");
-    bindJump("data-jump-vca", "bus", "vca");
-    bindJump("data-jump-aux", "bus", "aux");
-    bindJump("data-jump-ret", "bus", "returns");
+    bindJumpAll("data-jump-bus", "bus", "stems");
+    bindJumpAll("data-jump-dca", "bus", "dca");
+    bindJumpAll("data-jump-vca", "bus", "vca");
+    bindJumpAll("data-jump-aux", "bus", "aux");
+    bindJumpAll("data-jump-ret", "bus", "returns");
 
     const mgBtn = strip.querySelector("[data-toggle-mg]");
     if (mgBtn) mgBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMuteGroup(Number(mgBtn.dataset.toggleMg)); });
 
-    // Plugins
+    // Per-category "+" buttons & slot remove buttons
+    strip.querySelectorAll("[data-cat-add]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.selectedCh = idx;
+        openTrackAddPopover(btn, ch, btn.dataset.catAdd);
+      });
+    });
+    strip.querySelectorAll("[data-rm-aux]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const rIdx = Number(btn.dataset.rmAux);
+        ch.auxSends = ch.auxSends.filter((s) => s.idx !== rIdx);
+        renderConsoleGrid();
+      });
+    });
+    strip.querySelectorAll("[data-rm-ret]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const rIdx = Number(btn.dataset.rmRet);
+        ch.retSends = ch.retSends.filter((s) => s.idx !== rIdx);
+        renderConsoleGrid();
+      });
+    });
+    strip.querySelectorAll("[data-rm-plug]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        ch.plugins = ch.plugins.filter((p) => p !== btn.dataset.rmPlug);
+        renderConsoleGrid();
+      });
+    });
+
+    // Plugins bypass & open
     strip.querySelectorAll("[data-pwr]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const w = btn.dataset.pwr;
-        if (w === "eq") ch.eqOn = !ch.eqOn;
-        else if (w === "comp") ch.compOn = !ch.compOn;
-        else if (w === "clean") { const n = !(ch.denoise || ch.gate || ch.deess || ch.dehum); ch.denoise = n; ch.gate = n; ch.deess = n; }
+        togglePluginActive(ch, btn.dataset.pwr);
         renderConsoleGrid(); syncDockedDspAndFx();
       });
     });
@@ -1252,10 +1429,10 @@
     const anyChSolo = !state.onAir && state.channels.some((c) => c.solo);
     for (let i = 0; i < state.channels.length; i++) {
       const ch = state.channels[i];
-      const mgMuted = !!state.muteGroups[ch.mgIdx];
+      const mgMuted = ch.mgIdx >= 0 && !!state.muteGroups[ch.mgIdx];
       const soloDimmed = anyChSolo && !ch.solo;
-      const dca = state.dcas[ch.dcaIdx];
-      const vca = state.vcas[ch.vcaIdx];
+      const dca = ch.dcaIdx >= 0 ? state.dcas[ch.dcaIdx] : null;
+      const vca = ch.vcaIdx >= 0 ? state.vcas[ch.vcaIdx] : null;
       const dcaGain = dca ? (dca.mute ? 0 : Math.pow(10, Math.max(-60, dca.fader) / 20)) : 1;
       const vcaGain = vca ? (vca.mute ? 0 : Math.pow(10, Math.max(-60, vca.fader) / 20)) : 1;
       const wave = 0.5 + 0.5 * Math.sin(t * (1.5 + (i % 11) * 0.23) + i * 0.9);
@@ -1386,6 +1563,7 @@
     $("overflowMenu").classList.add("hidden");
     $("layoutCustomizer").classList.add("hidden");
     $("addStripMenu").classList.add("hidden");
+    $("trackAddPopover").classList.add("hidden");
   }
 
   function initEvents() {

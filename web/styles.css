@@ -2399,3 +2399,88 @@ html[data-theme="light"] .v-fader::-webkit-slider-thumb {
   border-color: var(--accent-blue);
   color: #FFFFFF;
 }
+
+
+/* ==================== PER-CATEGORY "+" ADD BUTTONS & FLOATING TRACK PICKER ==================== */
+.ch-add-btn {
+  width: 100%;
+  height: 17px;
+  border-radius: 4px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.ch-add-btn:hover {
+  border-color: var(--accent-blue);
+  border-style: solid;
+  background: var(--accent-blue-bg);
+  color: var(--accent-blue-text);
+}
+
+.app-shell.ui-locked .ch-add-btn,
+.app-shell.ui-locked .slot-rm-btn {
+  display: none !important;
+}
+
+.slot-rm-btn {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  padding: 0;
+  flex-shrink: 0;
+  transition: opacity 0.1s ease, color 0.1s ease;
+}
+
+.plugin-slot:hover .slot-rm-btn,
+.ch-row-wrap:hover .slot-rm-btn {
+  opacity: 1;
+}
+
+.slot-rm-btn:hover {
+  color: var(--accent-red);
+}
+
+.ch-row-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ch-row-wrap .ch-full-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.track-add-pop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  min-width: 220px;
+  max-height: 320px;
+  overflow-y: auto;
+  z-index: 140;
+}
+
+.pm-item.is-selected {
+  color: var(--accent-blue-text);
+  font-weight: 600;
+  background: var(--accent-blue-bg);
+}
