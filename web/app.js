@@ -404,7 +404,46 @@
   const meterCanvases = new Map();
   const peakReadouts = new Map();
   const grBars = new Map();
+  const channelFaderDom = new Map();
   let draggedStripRef = null; // { kind: "channel"|"bus", uid: number }
+
+  function getVcaOffsetDb(ch) {
+    const vca = ch.vcaIdx >= 0 ? state.vcas[ch.vcaIdx] : null;
+    return vca ? vca.fader : 0;
+  }
+
+  function effectiveChannelDb(ch) {
+    const off = getVcaOffsetDb(ch);
+    if (ch.fader <= -59.5 || off <= -59.5) return -60;
+    return Math.max(-60, Math.min(12, ch.fader + off));
+  }
+
+  function updateChannelFaderVisual(ch) {
+    const refs = channelFaderDom.get(ch.uid);
+    if (!refs) return;
+    const off = getVcaOffsetDb(ch);
+    const eff = effectiveChannelDb(ch);
+    refs.fader.value = String(eff);
+    refs.dbEl.textContent = formatFaderDb(eff);
+    refs.dbEl.classList.toggle("vca-linked", Math.abs(off) > 0.05);
+    if (refs.ghostEl) {
+      const hasOffset = Math.abs(off) > 0.05;
+      refs.ghostEl.classList.toggle("visible", hasOffset);
+      if (hasOffset) {
+        // Map base ch.fader [-60..+12] to top% [94%..6%]
+        const norm = (12 - Math.max(-60, Math.min(12, ch.fader))) / 72;
+        refs.ghostEl.style.top = `${6 + norm * 88}%`;
+      }
+    }
+  }
+
+  function syncVcaMemberFaders(vcaIdx) {
+    for (let i = 0; i < state.channels.length; i++) {
+      if (state.channels[i].vcaIdx === vcaIdx) {
+        updateChannelFaderVisual(state.channels[i]);
+      }
+    }
+  }
 
   const SCALE_HTML = `
     <div class="fader-scale" aria-hidden="true">
@@ -643,12 +682,13 @@
       <div class="ch-fader-area">
         ${SCALE_HTML}
         <div class="fader-col">
-          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${ch.fader}" title="Подвійний клік — 0.0 dB" />
+          <div class="vca-ghost-mark" title="Базове положення каналу без VCA"></div>
+          <input type="range" class="v-fader" min="-60" max="12" step="0.5" value="${effectiveChannelDb(ch)}" title="Подвійний клік — 0.0 dB" />
         </div>
         <canvas class="ch-meter" width="10" height="145"></canvas>
       </div>
       <div class="ch-readouts mono">
-        <span class="ch-db-val">${formatFaderDb(ch.fader)}</span>
+        <span class="ch-db-val">${formatFaderDb(effectiveChannelDb(ch))}</span>
         <span class="ch-peak-val" title="Піковий рівень (dBFS)">-18.0</span>
       </div>
       <div class="ch-actions-stack">
@@ -778,8 +818,19 @@
 
     const fader = strip.querySelector(".v-fader");
     const dbEl = strip.querySelector(".ch-db-val");
-    fader.addEventListener("input", (e) => { ch.fader = Number(e.target.value); dbEl.textContent = formatFaderDb(ch.fader); });
-    fader.addEventListener("dblclick", () => { ch.fader = 0; fader.value = "0"; dbEl.textContent = "0.0"; });
+    const ghostEl = strip.querySelector(".vca-ghost-mark");
+    channelFaderDom.set(ch.uid, { fader, dbEl, ghostEl });
+    updateChannelFaderVisual(ch);
+
+    fader.addEventListener("input", (e) => {
+      const off = getVcaOffsetDb(ch);
+      ch.fader = Math.max(-60, Math.min(12, Number(e.target.value) - off));
+      updateChannelFaderVisual(ch);
+    });
+    fader.addEventListener("dblclick", () => {
+      ch.fader = 0;
+      updateChannelFaderVisual(ch);
+    });
 
     const pkEl = strip.querySelector(".ch-peak-val");
     pkEl.addEventListener("click", () => { ch.clipped = false; ch.peak = 0; });
@@ -982,8 +1033,17 @@
 
     const fader = strip.querySelector(".v-fader");
     const dbEl = strip.querySelector(".ch-db-val");
-    fader.addEventListener("input", (e) => { bus.fader = Number(e.target.value); dbEl.textContent = formatFaderDb(bus.fader); });
-    fader.addEventListener("dblclick", () => { bus.fader = 0; fader.value = "0"; dbEl.textContent = "0.0"; });
+    fader.addEventListener("input", (e) => {
+      bus.fader = Number(e.target.value);
+      dbEl.textContent = formatFaderDb(bus.fader);
+      if (bus.type === "vca") syncVcaMemberFaders(idx);
+    });
+    fader.addEventListener("dblclick", () => {
+      bus.fader = 0;
+      fader.value = "0";
+      dbEl.textContent = "0.0";
+      if (bus.type === "vca") syncVcaMemberFaders(idx);
+    });
 
     const pkEl = strip.querySelector(".ch-peak-val");
     pkEl.addEventListener("click", () => { bus.clipped = false; });
@@ -1016,6 +1076,7 @@
     meterCanvases.clear();
     peakReadouts.clear();
     grBars.clear();
+    channelFaderDom.clear();
 
     const makeSplitter = (axis) => {
       const sp = document.createElement("div");
