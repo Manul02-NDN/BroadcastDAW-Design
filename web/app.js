@@ -33,6 +33,7 @@
       name: customName || (i < BASE_NAMES.length ? BASE_NAMES[i] : `Канал ${uid}`),
       fader: i < 6 ? 0.0 : i < 14 ? -3.0 : -6.0,
       mute: false,
+      solo: false,
       pfl: false,
       arm: i < 16,
       pgm: true,
@@ -81,6 +82,7 @@
       name,
       fader,
       mute: false,
+      solo: false,
       afl: false,
       glueOn: type === "stem",
       fxOn: type === "return",
@@ -475,9 +477,12 @@
         <span class="ch-db-val">${formatFaderDb(ch.fader)}</span>
         <span class="ch-peak-val" title="Піковий рівень (dBFS)">-18.0</span>
       </div>
-      <div class="ch-actions" style="grid-template-columns:1fr 1fr">
-        <button class="tiny-btn ${ch.mute || mgMuted ? "mute-on" : ""}" data-act="mute">M</button>
-        <button class="tiny-btn ${ch.pfl ? "cue-on" : ""}" data-act="pfl">PFL</button>
+      <div class="ch-actions-stack">
+        <div class="ch-ms-row">
+          <button class="tiny-btn ${ch.mute || mgMuted ? "mute-on" : ""}" data-act="mute" title="Mute (заглушити канал)">M</button>
+          <button class="tiny-btn ${ch.solo ? "solo-on" : ""}" data-act="solo" title="Solo">S</button>
+        </div>
+        <button class="pfl-wide-btn ${ch.pfl ? "cue-on" : ""}" data-act="pfl" title="Pre-Fader Listen (у навушники Cue)">PFL</button>
       </div>
     `;
 
@@ -555,6 +560,15 @@
     bindBtn('[data-act="pgm"]', () => { ch.pgm = !ch.pgm; renderConsoleGrid(); });
     bindBtn('[data-act="clean"]', () => { ch.clean = !ch.clean; renderConsoleGrid(); });
     bindBtn('[data-act="mute"]', () => { ch.mute = !ch.mute; renderConsoleGrid(); });
+    bindBtn('[data-act="solo"]', () => {
+      ch.solo = !ch.solo;
+      if (state.onAir && ch.solo) {
+        ch.pfl = true;
+        syncCuePill();
+        toast("ON AIR: Solo безпечно спрямовано в Cue (PGM не зачеплено)");
+      }
+      renderConsoleGrid();
+    });
     bindBtn('[data-act="pfl"]', () => { ch.pfl = !ch.pfl; syncCuePill(); renderConsoleGrid(); });
     bindBtn('[data-act="arm"]', () => { ch.arm = !ch.arm; syncRecordingIndicators(); renderConsoleGrid(); });
 
@@ -612,9 +626,12 @@
         <span class="ch-db-val">${formatFaderDb(bus.fader)}</span>
         <span class="ch-peak-val">-16.0</span>
       </div>
-      <div class="ch-actions" style="grid-template-columns:1fr 1fr">
-        <button class="tiny-btn ${bus.mute ? "mute-on" : ""}" data-act="bmute">M</button>
-        <button class="tiny-btn ${bus.afl ? "cue-on" : ""}" data-act="bafl">AFL</button>
+      <div class="ch-actions-stack">
+        <div class="ch-ms-row">
+          <button class="tiny-btn ${bus.mute ? "mute-on" : ""}" data-act="bmute" title="Mute">M</button>
+          <button class="tiny-btn ${bus.solo ? "solo-on" : ""}" data-act="bsolo" title="Solo">S</button>
+        </div>
+        <button class="pfl-wide-btn ${bus.afl ? "cue-on" : ""}" data-act="bafl" title="After-Fader Listen (у навушники Cue)">AFL</button>
       </div>
     `;
 
@@ -644,6 +661,11 @@
     if (openBtn) openBtn.addEventListener("click", () => openPluginModal(openBtn.dataset.busOpen));
 
     strip.querySelector('[data-act="bmute"]').addEventListener("click", () => { bus.mute = !bus.mute; renderConsoleGrid(); });
+    strip.querySelector('[data-act="bsolo"]').addEventListener("click", () => {
+      bus.solo = !bus.solo;
+      if (state.onAir && bus.solo) { bus.afl = true; syncCuePill(); toast("ON AIR: Solo шини спрямовано в Cue"); }
+      renderConsoleGrid();
+    });
     strip.querySelector('[data-act="bafl"]').addEventListener("click", () => { bus.afl = !bus.afl; syncCuePill(); renderConsoleGrid(); });
 
     const fader = strip.querySelector(".v-fader");
@@ -1227,16 +1249,18 @@
 
     let pgmSum = 0;
     let cleanSum = 0;
+    const anyChSolo = !state.onAir && state.channels.some((c) => c.solo);
     for (let i = 0; i < state.channels.length; i++) {
       const ch = state.channels[i];
       const mgMuted = !!state.muteGroups[ch.mgIdx];
+      const soloDimmed = anyChSolo && !ch.solo;
       const dca = state.dcas[ch.dcaIdx];
       const vca = state.vcas[ch.vcaIdx];
       const dcaGain = dca ? (dca.mute ? 0 : Math.pow(10, Math.max(-60, dca.fader) / 20)) : 1;
       const vcaGain = vca ? (vca.mute ? 0 : Math.pow(10, Math.max(-60, vca.fader) / 20)) : 1;
       const wave = 0.5 + 0.5 * Math.sin(t * (1.5 + (i % 11) * 0.23) + i * 0.9);
       const speech = Math.pow(0.5 + 0.5 * Math.sin(t * 2.7 + i * 1.7), 3);
-      const gain = (ch.mute || mgMuted) ? 0 : Math.pow(10, Math.max(-60, ch.fader) / 20) * dcaGain * vcaGain;
+      const gain = (ch.mute || mgMuted || soloDimmed) ? 0 : Math.pow(10, Math.max(-60, ch.fader) / 20) * dcaGain * vcaGain;
       const raw = (0.18 + 0.45 * wave + 0.25 * speech) * Math.min(1.4, gain);
       ch.level = raw > ch.level ? raw : ch.level * 0.9;
       ch.peak = Math.max(ch.level, ch.peak * 0.992);
