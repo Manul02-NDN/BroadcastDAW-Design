@@ -375,7 +375,6 @@
   function buildChannelStrip(ch, idx) {
     const strip = document.createElement("div");
     strip.className = `ch-strip width-${state.stripCfg.width}` + (state.selectedCh === idx ? " selected" : "");
-    strip.draggable = !state.uiLocked;
 
     const cleanActive = ch.denoise || ch.gate || ch.deess || ch.dehum;
     const compLabel = ch.compMode === "opto" ? "Opto" : "VCA";
@@ -393,65 +392,77 @@
       : "";
 
     const trimHtml = state.stripCfg.trim
-      ? `<div class="ch-trim-row"><span>Tr</span><input type="range" class="ch-trim-in" min="-24" max="36" step="1" value="${ch.trim}" /></div>`
+      ? `<div class="ch-cat-section"><span class="ch-cat-lbl">Вхід</span><div class="ch-trim-row"><span>Tr</span><input type="range" class="ch-trim-in" min="-24" max="36" step="1" value="${ch.trim}" /></div></div>`
       : "";
-    const routingHtml = state.stripCfg.routing
-      ? `<div class="ch-badges">
-           <button class="mini-pill ${ch.pgm ? "on-blue" : ""}" data-act="pgm">PGM</button>
-           <button class="mini-pill ${ch.clean ? "on-green" : ""}" data-act="clean">CLN</button>
+
+    // Категорія: Шини та Групи (рівний стовпчик шириною 100%)
+    let groupsSectionHtml = "";
+    if (state.stripCfg.routing || state.stripCfg.sends) {
+      const pgmRow = state.stripCfg.routing
+        ? `<div class="ch-grid-2">
+             <button class="mini-pill ${ch.pgm ? "on-blue" : ""}" data-act="pgm">PGM</button>
+             <button class="mini-pill ${ch.clean ? "on-green" : ""}" data-act="clean">CLN</button>
+           </div>`
+        : "";
+      const grpRows = state.stripCfg.sends
+        ? `${stem ? `<button class="ch-full-btn t-bus" data-jump-bus="${stem.uid}" title="Перейти до ${stem.name}"><span>${stem.name.replace("Bus · ", "Bus: ")}</span><span class="btn-val">↗</span></button>` : ""}
+           <div class="ch-grid-2">
+             ${dca ? `<button class="ch-full-btn center t-dca" data-jump-dca="${dca.uid}" title="Перейти до ${dca.name}">DCA ${ch.dcaIdx + 1}</button>` : `<span></span>`}
+             ${vca ? `<button class="ch-full-btn center t-vca" data-jump-vca="${vca.uid}" title="Перейти до ${vca.name}">VCA ${ch.vcaIdx + 1}</button>` : `<span></span>`}
+           </div>
+           <button class="ch-full-btn center t-mg ${mgMuted ? "mg-active" : ""}" data-toggle-mg="${ch.mgIdx}" title="М'ют-група MG ${ch.mgIdx + 1}">MG ${ch.mgIdx + 1}${mgMuted ? " · MUTE" : ""}</button>`
+        : "";
+      groupsSectionHtml = `<div class="ch-cat-section"><span class="ch-cat-lbl">Шини та групи</span>${pgmRow}${grpRows}</div>`;
+    }
+
+    // Категорія: Сенди та Ретерни (рівний стовпчик шириною 100%)
+    const sendsSectionHtml = state.stripCfg.sends
+      ? `<div class="ch-cat-section">
+           <span class="ch-cat-lbl">Сенди / Ретерни</span>
+           ${aux ? `<button class="ch-full-btn t-aux" data-jump-aux="${aux.uid}" title="Посил у ${aux.name}"><span>Aux ${ch.auxIdx + 1}</span><span class="btn-val">${ch.auxDb} dB</span></button>` : ""}
+           ${ret ? `<button class="ch-full-btn t-ret" data-jump-ret="${ret.uid}" title="Send Return → ${ret.name}"><span>${ret.name.replace("Ret ", "R").replace(" · ", " ")}</span><span class="btn-val">${ch.retDb}</span></button>` : ""}
          </div>`
       : "";
 
-    // Clickable Sends, Groups (Bus / DCA / VCA / MG) & Send Returns info right on each channel!
-    const sendsHtml = state.stripCfg.sends
-      ? `<div class="ch-links-box">
-           <div class="ch-link-row">
-             ${stem ? `<button class="route-tag t-bus" data-jump-bus="${stem.uid}" title="Перейти до ${stem.name}">${stem.name.replace("Bus · ", "B:")}</button>` : ""}
-             ${dca ? `<button class="route-tag t-dca" data-jump-dca="${dca.uid}" title="Перейти до ${dca.name}">DCA${ch.dcaIdx + 1}</button>` : ""}
-             ${vca ? `<button class="route-tag t-vca" data-jump-vca="${vca.uid}" title="Перейти до ${vca.name}">VCA${ch.vcaIdx + 1}</button>` : ""}
-             <button class="route-tag t-mg ${mgMuted ? "mg-active" : ""}" data-toggle-mg="${ch.mgIdx}" title="М'ют-група MG ${ch.mgIdx + 1}">MG${ch.mgIdx + 1}</button>
-           </div>
-           <div class="ch-link-row">
-             ${aux ? `<button class="route-tag t-aux" data-jump-aux="${aux.uid}" title="Посил у ${aux.name} (${ch.auxDb} dB)">Aux${ch.auxIdx + 1} ${ch.auxDb}</button>` : ""}
-             ${ret ? `<button class="route-tag t-ret" data-jump-ret="${ret.uid}" title="Send Return → ${ret.name} (${ch.retDb} dB)">Ret:${ret.name.split(" · ")[1] || "FX"}</button>` : ""}
-           </div>
-         </div>`
-      : "";
-
-    const pluginsHtml = state.stripCfg.plugins
-      ? `<div class="plugin-rack">
-           <div class="plugin-slot ${ch.eqOn ? "active" : ""}">
-             <button class="plugin-pwr" data-pwr="eq" title="Вкл / Викл 8-Band EQ"></button>
-             <button class="plugin-open" data-open="dsp">8-Band EQ</button>
-           </div>
-           <div class="plugin-slot ${cleanActive ? "active" : ""}">
-             <button class="plugin-pwr" data-pwr="clean" title="Вкл / Викл Чистку"></button>
-             <button class="plugin-open" data-open="clean">Clean / Gate</button>
-           </div>
-           <div class="plugin-slot ${ch.compOn ? "active" : ""}">
-             <button class="plugin-pwr" data-pwr="comp" title="Вкл / Викл Компресор"></button>
-             <button class="plugin-open" data-open="comp">${compLabel} Comp</button>
-           </div>
-         </div>`
-      : "";
-
+    // Категорія: Плагіни (рівний стовпчик шириною 100%)
     const grHtml = state.stripCfg.gr
       ? `<div class="ch-gr-bar"><div class="ch-gr-fill"></div></div>`
       : "";
+    const pluginsSectionHtml = state.stripCfg.plugins
+      ? `<div class="ch-cat-section">
+           <span class="ch-cat-lbl">Плагіни</span>
+           <div class="plugin-rack">
+             <div class="plugin-slot ${ch.eqOn ? "active" : ""}">
+               <button class="plugin-pwr" data-pwr="eq" title="Вкл / Викл 8-Band EQ"></button>
+               <button class="plugin-open" data-open="dsp">8-Band EQ</button>
+             </div>
+             <div class="plugin-slot ${cleanActive ? "active" : ""}">
+               <button class="plugin-pwr" data-pwr="clean" title="Вкл / Викл Чистку"></button>
+               <button class="plugin-open" data-open="clean">Clean / Gate</button>
+             </div>
+             <div class="plugin-slot ${ch.compOn ? "active" : ""}">
+               <button class="plugin-pwr" data-pwr="comp" title="Вкл / Викл Компресор"></button>
+               <button class="plugin-open" data-open="comp">${compLabel} Comp</button>
+             </div>
+           </div>
+           ${grHtml}
+         </div>`
+      : (grHtml ? `<div class="ch-cat-section">${grHtml}</div>` : "");
 
     strip.innerHTML = `
       <div class="ch-top">
-        <div class="ch-head-row">
-          <span class="mono"><span class="drag-grip" title="Перетягни у будь-яке вікно сітки">⠿</span>${String(idx + 1).padStart(2, "0")}</span>
-          <button class="strip-del-btn" data-act="del" title="Прибрати канал">×</button>
+        <div class="ch-drag-header" draggable="${!state.uiLocked}" title="${state.uiLocked ? "Інтерфейс заблоковано" : "Перетягни канал за цю верхню шапку"}">
+          <div class="ch-head-row">
+            <span class="mono"><span class="drag-grip">⠿</span>${String(idx + 1).padStart(2, "0")}</span>
+            <button class="strip-del-btn" data-act="del" title="Прибрати канал">×</button>
+          </div>
+          <div class="ch-name" title="Подвійний клік — відкрити DSP">${ch.name}</div>
         </div>
         ${topRecHtml}
-        <div class="ch-name" title="Подвійний клік — відкрити DSP">${ch.name}</div>
         ${trimHtml}
-        ${routingHtml}
-        ${sendsHtml}
-        ${pluginsHtml}
-        ${grHtml}
+        ${groupsSectionHtml}
+        ${sendsSectionHtml}
+        ${pluginsSectionHtml}
       </div>
       <div class="ch-fader-area">
         ${SCALE_HTML}
@@ -470,14 +481,16 @@
       </div>
     `;
 
-    // Drag start/end (blocked when UI is locked or interacting with sliders)
-    strip.addEventListener("dragstart", (e) => {
-      if (state.uiLocked || (e.target && e.target.tagName === "INPUT")) { e.preventDefault(); return; }
+    // Drag ONLY from the top header (.ch-drag-header)
+    const dragHdr = strip.querySelector(".ch-drag-header");
+    dragHdr.addEventListener("dragstart", (e) => {
+      if (state.uiLocked) { e.preventDefault(); return; }
       draggedStripRef = { kind: "channel", uid: ch.uid };
       strip.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
+      if (e.dataTransfer.setDragImage) e.dataTransfer.setDragImage(strip, 50, 20);
     });
-    strip.addEventListener("dragend", () => {
+    dragHdr.addEventListener("dragend", () => {
       strip.classList.remove("dragging");
       draggedStripRef = null;
     });
@@ -564,27 +577,28 @@
   function buildBusStrip(bus, arr, idx) {
     const strip = document.createElement("div");
     strip.className = `ch-strip type-${bus.type} width-${state.stripCfg.width}`;
-    strip.draggable = !state.uiLocked;
 
     const tagMap = { stem: "BUS", dca: "DCA", vca: "VCA", aux: "AUX", return: "RET", mixminus: "N-1" };
     const extraHtml =
       bus.type === "stem"
-        ? `<div class="plugin-rack"><div class="plugin-slot ${bus.glueOn ? "active" : ""}"><button class="plugin-pwr" data-bus-glue="1"></button><button class="plugin-open" data-bus-open="comp">Bus Glue</button></div></div>`
+        ? `<div class="ch-cat-section"><span class="ch-cat-lbl">Плагін шини</span><div class="plugin-rack"><div class="plugin-slot ${bus.glueOn ? "active" : ""}"><button class="plugin-pwr" data-bus-glue="1"></button><button class="plugin-open" data-bus-open="comp">Bus Glue</button></div></div></div>`
         : bus.type === "return"
-        ? `<div class="plugin-rack"><div class="plugin-slot ${bus.fxOn ? "active" : ""}"><button class="plugin-pwr" data-ret-fx="1"></button><button class="plugin-open" data-bus-open="automix">Spatial FX</button></div></div>`
+        ? `<div class="ch-cat-section"><span class="ch-cat-lbl">Ефект</span><div class="plugin-rack"><div class="plugin-slot ${bus.fxOn ? "active" : ""}"><button class="plugin-pwr" data-ret-fx="1"></button><button class="plugin-open" data-bus-open="automix">Spatial FX</button></div></div></div>`
         : bus.type === "dca"
-        ? `<div class="cm-sub" style="text-align:center;">Цифровий контролер</div>`
+        ? `<div class="ch-cat-section"><span class="ch-cat-lbl">Тип</span><div class="cm-sub">Цифровий контролер</div></div>`
         : bus.type === "vca"
-        ? `<div class="cm-sub" style="text-align:center;">VCA-група підсилення</div>`
+        ? `<div class="ch-cat-section"><span class="ch-cat-lbl">Тип</span><div class="cm-sub">VCA-група рівня</div></div>`
         : "";
 
     strip.innerHTML = `
       <div class="ch-top">
-        <div class="ch-head-row">
-          <span class="mono"><span class="drag-grip" title="Перетягни у будь-яке вікно сітки">⠿</span>${tagMap[bus.type]} ${idx + 1}</span>
-          <button class="strip-del-btn" data-act="bdel" title="Прибрати">×</button>
+        <div class="ch-drag-header" draggable="${!state.uiLocked}" title="${state.uiLocked ? "Інтерфейс заблоковано" : "Перетягни за верхню шапку"}">
+          <div class="ch-head-row">
+            <span class="mono"><span class="drag-grip">⠿</span>${tagMap[bus.type]} ${idx + 1}</span>
+            <button class="strip-del-btn" data-act="bdel" title="Прибрати">×</button>
+          </div>
+          <div class="ch-name">${bus.name}</div>
         </div>
-        <div class="ch-name">${bus.name}</div>
         ${extraHtml}
       </div>
       <div class="ch-fader-area">
@@ -604,13 +618,15 @@
       </div>
     `;
 
-    strip.addEventListener("dragstart", (e) => {
-      if (state.uiLocked || (e.target && e.target.tagName === "INPUT")) { e.preventDefault(); return; }
+    const dragHdr = strip.querySelector(".ch-drag-header");
+    dragHdr.addEventListener("dragstart", (e) => {
+      if (state.uiLocked) { e.preventDefault(); return; }
       draggedStripRef = { kind: "bus", uid: bus.uid };
       strip.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
+      if (e.dataTransfer.setDragImage) e.dataTransfer.setDragImage(strip, 50, 20);
     });
-    strip.addEventListener("dragend", () => { strip.classList.remove("dragging"); draggedStripRef = null; });
+    dragHdr.addEventListener("dragend", () => { strip.classList.remove("dragging"); draggedStripRef = null; });
 
     strip.querySelector('[data-act="bdel"]').addEventListener("click", (e) => {
       e.stopPropagation();

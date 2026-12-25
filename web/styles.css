@@ -2241,3 +2241,113 @@ html[data-theme="light"] .v-fader::-webkit-slider-thumb {
 @media (max-width: 960px) {
   .grid-splitter { display: none; }
 }
+
+
+/* ==================== UNIFORM COLUMN ABOVE FADERS + CATEGORY DIVIDERS + TOP-ONLY DRAG ==================== */
+.ch-strip {
+  cursor: default !important;
+}
+
+.ch-drag-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  margin: -2px -2px 2px;
+  border-radius: 7px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  cursor: grab;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.ch-drag-header:hover {
+  border-color: var(--accent-blue);
+}
+
+.ch-drag-header:active {
+  cursor: grabbing;
+}
+
+.app-shell.ui-locked .ch-drag-header {
+  cursor: default;
+}
+
+.app-shell.ui-locked .ch-drag-header:hover {
+  border-color: var(--border-subtle);
+}
+
+/* Uniform full-width category sections matching REC button width */
+.ch-cat-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ch-cat-lbl {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  line-height: 1;
+  padding-left: 1px;
+}
+
+.ch-grid-2 {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+
+.ch-full-btn {
+  width: 100%;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: border-color 0.1s ease, color 0.1s ease, background 0.1s ease;
+}
+
+.ch-full-btn:hover {
+  border-color: var(--accent-blue);
+  color: var(--text-primary);
+}
+
+.ch-full-btn.center {
+  justify-content: center;
+}
+
+.ch-full-btn .btn-val {
+  font-family: "SF Mono", ui-monospace, monospace;
+  font-size: 9px;
+  opacity: 0.85;
+}
+
+.ch-full-btn.t-bus { border-color: rgba(104, 206, 103, 0.42); color: var(--accent-green-text); }
+.ch-full-btn.t-dca { border-color: rgba(164, 108, 245, 0.42); color: var(--accent-purple); }
+.ch-full-btn.t-vca { border-color: rgba(90, 200, 250, 0.42); color: #5AC8FA; }
+.ch-full-btn.t-mg { border-color: rgba(242, 95, 92, 0.35); color: var(--text-secondary); }
+.ch-full-btn.t-mg.mg-active { background: var(--accent-red); border-color: var(--accent-red); color: #FFFFFF; }
+.ch-full-btn.t-aux { border-color: rgba(229, 160, 67, 0.42); color: var(--accent-amber); }
+.ch-full-btn.t-ret { border-color: rgba(236, 72, 153, 0.42); color: #F472B6; }
+
+/* Make strip slightly wider in normal mode so uniform full-width rows breathe cleanly */
+.ch-strip.width-normal { width: 112px; }
+.ch-strip.width-wide { width: 132px; }
+.ch-strip.width-compact { width: 92px; }
